@@ -21,6 +21,7 @@ export * from "./trims";
 export * from "./music-beds";
 export * from "./edit-styles";
 export * from "./reel-chat";
+export * from "./clipper";
 export * from "./project-chat";
 export * from "./broll";
 export * from "./transitions";

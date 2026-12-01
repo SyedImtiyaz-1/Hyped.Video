@@ -314,7 +314,21 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   buttons on Skills; Add = a brand-new skill (Taibanaz, 1 Dec), not a draft: `/admin/skills/new` (name + what it's for)
   makes a `Skill` row (`about`, `folder` hyped-<id>, `createdBy`) and a version 1 draft with a starter SKILL.md, then
   opens the editor; `allSkills()`/`findSkill()` in `lib/skills.ts` list built-in and added skills. The runner doesn't
-  use an added skill until the pipeline routes to it (Syed's later steps).
+  use an added skill until the pipeline routes to it (Syed's later steps). Merged as PR #27 (1 Dec).
+- Clipper (Taibanaz, 1 Dec; branch `launch/clipper`; plan `docs/CLIPPER.md`): a YouTube link (with an ownership tick)
+  or an upload in, the best 15–60 s moments out, each picked clip a reel project in the editor. Decisions: upload +
+  link, each picked clip its own project (first opens), finding free and each kept clip costs a reel, entry from the
+  prompt box + a Clipper template; she also wanted a Clipper section on the dashboard home and a Clipper link in the
+  sidebar (both built). Built so far: `packages/core/src/clipper.ts` (json3 captions → lines, `CLIPPER_SYSTEM`,
+  `cleanMoments`: line boundaries, 15–60 s, no overlaps, best 12), `/api/clipper/find` (local development: yt-dlp
+  reads the captions without downloading, `lib/youtube-local.ts`; live: 503 until render does it), `/dashboard/clipper`
+  (link or upload, Find clips, cards that play their stretch in YouTube's player, select). A 20-minute talk gives 12
+  clips in about 16 s (gpt-6-luna, reasoning low). Edit (local development): each picked clip is cut on this computer
+  (`/api/local/clipper/cut`: yt-dlp downloads only its stretch at 480p, ffmpeg from `pip install --user imageio-ffmpeg`,
+  saved to Videos\Hyped clips), then the first opens in the local editor (`handClip` → `/dashboard/edit/local`); the
+  others keep "Open in editor", and the results stay for the tab (sessionStorage). A clip takes about 1–2 minutes on
+  her connection. yt-dlp and imageio-ffmpeg are installed for her Windows user only. Not yet: uploads, the live-site
+  path (render cuts and starts a reel per clip), credits.
 - Settings additions (Taibanaz, 1 Dec, same branch): a Notifications tab (User `notifyReady`, `notifyFailed`,
   `notifyLowCredits`, `notifyNews`; render's `sendJobEmail` skips a switched-off email and adds a low-credits line at 1
   or 0 left, by the balance that paid); "Made with Hyped" consent in Profile (`showcaseOk`, `showcaseAt`, off by

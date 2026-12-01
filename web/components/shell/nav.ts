@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpenText, Captions, ChartColumn, CreditCard, FolderOpen, Gauge, House, LayoutGrid, Plus, Settings, Upload, Users, type LucideIcon } from "lucide-react";
+import { ArrowLeft, BookOpenText, Captions, ChartColumn, CreditCard, Scissors, FolderOpen, Gauge, House, LayoutGrid, Plus, Settings, Upload, Users, type LucideIcon } from "lucide-react";
 import { skillSlot } from "@launchreel/core/skills";
 import { recipeById } from "@launchreel/core/recipes";
 
@@ -9,11 +9,12 @@ export const NEW_PROJECT = "/dashboard/edit/new";
 export type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean; also?: string[] };
 
 // The sidebar's top: Home (the prompt box), the customer's projects (videos and reels together, and the editor on a
-// clip from this computer) and the recipes.
+// clip from this computer), the recipes, and the Clipper (Taibanaz, 1 Dec 2026).
 export const PRIMARY_NAV: NavItem[] = [
   { href: "/dashboard", label: "Home", icon: House, exact: true },
   { href: "/dashboard/videos", label: "Projects", icon: FolderOpen, also: ["/dashboard/edit"] },
   { href: "/dashboard/recipes", label: "Templates", icon: LayoutGrid },
+  { href: "/dashboard/clipper", label: "Clipper", icon: Scissors },
 ];
 // The sidebar's foot, under the credits (which open Billing).
 export const ACCOUNT_NAV: NavItem[] = [
@@ -69,6 +70,7 @@ const TITLES: Record<string, string> = {
   "/dashboard/usage": "Usage",
   "/dashboard/billing": "Billing",
   "/dashboard/settings": "Settings",
+  "/dashboard/clipper": "Clipper",
   "/admin/economics": "Unit economics",
   "/admin/skills": "Skills",
   "/admin/skills/team": "Team",
