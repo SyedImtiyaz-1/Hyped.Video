@@ -1,5 +1,5 @@
 "use client";
-import { ArrowUpRight, MessageCircle, PanelLeft, Play, Plus, Zap } from "lucide-react";
+import { ArrowUpRight, PanelLeft, Play, Plus, Zap } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -14,7 +14,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { LinkPending } from "@/components/ui/link-pending";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { goToHomeSection, useHomeSection, type HomeSection } from "./home-section";
-import { ACCOUNT_NAV, ADMIN_NAV, MAIN_NAV, NEW_PROJECT, PRIMARY_NAV, breadcrumbs, navActive, type NavItem } from "./nav";
+import { ACCOUNT_NAV, ADMIN_AREA, ADMIN_MENU, ADMIN_NAV, BACK_TO_APP, MAIN_NAV, NEW_PROJECT, PRIMARY_NAV, SKILLS_NAV, adminMenuActive, breadcrumbs, isActive, navActive, type NavItem } from "./nav";
 import { LogOutButton } from "./log-out-button";
 import { SearchBox } from "./search-box";
 
@@ -24,6 +24,9 @@ export type ShellProps = {
   reelCredits?: number;
   email: string;
   isAdmin: boolean;
+  /** Their role on the skills team (lib/skills.ts, skillRole): a Skills link for those who aren't site admins, and which
+   * of the admin menu's links they see. */
+  skillsRole?: "admin" | "contributor" | null;
   demo: boolean;
   userSlot: React.ReactNode;
   children: React.ReactNode;
@@ -65,7 +68,7 @@ function useLit() {
     if (href === pathname) return;
     setGoing(href);
   };
-  return { lit, go };
+  return { lit, go, going, pathname };
 }
 
 /**
@@ -126,8 +129,10 @@ export function AppShell(props: ShellProps) {
   );
 }
 
-function Sidebar({ credits, reelCredits = 0, email, isAdmin, userSlot, demo, collapsed, onToggle }: ShellProps & { collapsed: boolean; onToggle: () => void }) {
-  const { lit, go } = useLit();
+function Sidebar({ credits, reelCredits = 0, email, isAdmin, skillsRole, userSlot, demo, collapsed, onToggle }: ShellProps & { collapsed: boolean; onToggle: () => void }) {
+  const { lit, go, going, pathname } = useLit();
+  // In the admin area the sidebar shows its own menu (Taibanaz, 1 Dec 2026).
+  const adminArea = isActive(pathname, ADMIN_AREA);
   const lowCredits = credits < 1;
   return (
     <aside className={cn("sticky top-0 z-40 hidden h-dvh shrink-0 flex-col bg-background-200 transition-[width] duration-200 md:flex", collapsed ? "w-[60px]" : "w-[248px]")}>
@@ -157,12 +162,16 @@ function Sidebar({ credits, reelCredits = 0, email, isAdmin, userSlot, demo, col
       </div>
 
       <div className="flex-1 overflow-y-auto px-2 py-3">
-        <PrimaryNav lit={lit} go={go} collapsed={collapsed} />
+        {adminArea ? (
+          <AdminMenu lit={going ?? adminMenuActive(pathname)} go={go} collapsed={collapsed} owner={isAdmin} role={skillsRole ?? (isAdmin ? "admin" : null)} />
+        ) : (
+          <PrimaryNav lit={lit} go={go} collapsed={collapsed} />
+        )}
       </div>
 
       <div className="space-y-0.5 p-3">
         {/* What's new: the latest thing worth trying, with a glimpse of it. */}
-        {!collapsed && (
+        {!collapsed && !adminArea && (
           <Link href="/dashboard/recipes" className="group mb-2 block overflow-hidden rounded-xl border border-gray-alpha-400 bg-background-100 transition-colors hover:border-gray-alpha-500">
             <div className="flex items-center justify-between px-3 pt-2.5 text-[13px] font-medium text-gray-1000">
               What&apos;s new
@@ -201,14 +210,7 @@ function Sidebar({ credits, reelCredits = 0, email, isAdmin, userSlot, demo, col
           <SideLink key={item.href} item={item} active={lit(item)} onClick={go(item.href)} collapsed={collapsed} muted />
         ))}
         {isAdmin && <SideLink item={ADMIN_NAV} active={lit(ADMIN_NAV)} onClick={go(ADMIN_NAV.href)} collapsed={collapsed} muted />}
-        <a
-          href={`mailto:${BRAND.supportEmail}`}
-          title={collapsed ? "Need any help?" : undefined}
-          className={cn("flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-gray-900 transition-colors hover:bg-gray-alpha-100 hover:text-gray-1000", collapsed && "justify-center px-0")}
-        >
-          <MessageCircle className="size-4 shrink-0" />
-          {!collapsed && "Need any help?"}
-        </a>
+        {!isAdmin && skillsRole && <SideLink item={SKILLS_NAV} active={lit(SKILLS_NAV)} onClick={go(SKILLS_NAV.href)} collapsed={collapsed} muted />}
         <div className={cn("flex items-center gap-2 pt-2", collapsed && "flex-col")}>
           {userSlot}
           {!collapsed && <span className="min-w-0 flex-1 truncate text-[13px] text-gray-900">{email}</span>}
@@ -225,6 +227,20 @@ function Sidebar({ credits, reelCredits = 0, email, isAdmin, userSlot, demo, col
  * sidebar does) instead of jumping, whether a click or the home's scroll moved it. Measured after each render, so it
  * follows the sidebar opening and closing too; the first placement doesn't slide.
  */
+/** The admin area's menu: back to the app, then the admin pages this person may open, the one being shown lit. */
+function AdminMenu({ lit, go, collapsed, owner, role }: { lit: string | null; go: (href: string) => (e: React.MouseEvent) => void; collapsed: boolean; owner: boolean; role: "admin" | "contributor" | null }) {
+  const items = ADMIN_MENU.filter((item) => (item.show === "owner" ? owner : item.show === "admin" ? role === "admin" : role !== null || owner));
+  return (
+    <nav aria-label="Admin" className="space-y-0.5">
+      <SideLink item={BACK_TO_APP} active={false} onClick={go(BACK_TO_APP.href)} collapsed={collapsed} muted />
+      {!collapsed && <p className="px-2 pb-1 pt-3 text-xs font-medium text-gray-900">Admin</p>}
+      {items.map((item) => (
+        <SideLink key={item.href} item={item} active={lit === item.href} onClick={go(item.href)} collapsed={collapsed} />
+      ))}
+    </nav>
+  );
+}
+
 function PrimaryNav({ lit, go, collapsed }: { lit: (item: NavItem) => boolean; go: (href: string) => (e: React.MouseEvent) => void; collapsed: boolean }) {
   const nav = useRef<HTMLElement>(null);
   const on = PRIMARY_NAV.find(lit)?.href ?? null;

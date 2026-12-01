@@ -1,4 +1,5 @@
-import { Captions, CreditCard, FolderOpen, Gauge, House, LayoutGrid, Plus, Settings, Shield, type LucideIcon } from "lucide-react";
+import { ArrowLeft, BookOpenText, Captions, ChartColumn, CreditCard, FolderOpen, Gauge, House, LayoutGrid, Plus, Settings, Shield, Upload, Users, type LucideIcon } from "lucide-react";
+import { skillSlot } from "@launchreel/core/skills";
 import { recipeById } from "@launchreel/core/recipes";
 
 /** New project: the editor, empty, waiting for a clip (the sidebar's button and the projects grid's tile open it). */
@@ -27,7 +28,30 @@ const NEW_REEL: NavItem = { href: "/dashboard/reels", label: "Reels", icon: Capt
 // Every page, for search and the phones' bottom bar. The forms aren't in the sidebar: Home starts videos and reels.
 export const MAIN_NAV: NavItem[] = [...PRIMARY_NAV, NEW_VIDEO, NEW_REEL, BILLING, ...ACCOUNT_NAV];
 
-export const ADMIN_NAV = { href: "/dashboard/admin", label: "Admin", icon: Shield };
+// Opens on Skills (Taibanaz, 1 Dec 2026); the unit economics page (/dashboard/admin) is a link from there.
+export const ADMIN_NAV: NavItem = { href: "/dashboard/admin/skills", label: "Admin", icon: Shield, also: ["/dashboard/admin"] };
+/** For the skills team who aren't site admins (contributors, and admins invited on the Team page). */
+export const SKILLS_NAV = { href: "/dashboard/admin/skills", label: "Skills", icon: BookOpenText };
+
+/**
+ * The admin area's own menu (Taibanaz, 1 Dec 2026): on any /dashboard/admin page the sidebar shows these in place of
+ * Home, Projects and Templates, each opening its page. `show`: who sees it (the skills team, its admins, or the site's
+ * owners in ADMIN_USER_IDS).
+ */
+export const ADMIN_AREA = "/dashboard/admin";
+export type AdminMenuItem = NavItem & { show: "team" | "admin" | "owner" };
+export const ADMIN_MENU: AdminMenuItem[] = [
+  { href: "/dashboard/admin/skills", label: "Skills", icon: BookOpenText, show: "team" },
+  { href: "/dashboard/admin/skills/team", label: "Team", icon: Users, show: "admin" },
+  { href: "/dashboard/admin/skills/import", label: "Import", icon: Upload, show: "team" },
+  { href: "/dashboard/admin", label: "Unit economics", icon: ChartColumn, exact: true, show: "owner" },
+];
+export const BACK_TO_APP: NavItem = { href: "/dashboard", label: "Back to Hyped", icon: ArrowLeft, exact: true };
+
+/** The admin menu item a page belongs to: the most specific one whose page it is or is under. */
+export function adminMenuActive(pathname: string): string | null {
+  return ADMIN_MENU.filter((item) => isActive(pathname, item.href, item.exact)).sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null;
+}
 
 export function isActive(pathname: string, href: string, exact?: boolean) {
   return exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
@@ -48,7 +72,10 @@ const TITLES: Record<string, string> = {
   "/dashboard/usage": "Usage",
   "/dashboard/billing": "Billing",
   "/dashboard/settings": "Settings",
-  "/dashboard/admin": "Admin",
+  "/dashboard/admin": "Unit economics",
+  "/dashboard/admin/skills": "Skills",
+  "/dashboard/admin/skills/team": "Team",
+  "/dashboard/admin/skills/import": "Import",
 };
 
 export function breadcrumbs(pathname: string): { label: string; href?: string }[] {
@@ -56,5 +83,10 @@ export function breadcrumbs(pathname: string): { label: string; href?: string }[
   if (video) return [{ label: "Projects", href: "/dashboard/videos" }, { label: video[1].slice(-8) }];
   const recipe = pathname.match(/^\/dashboard\/recipes\/([^/]+)/);
   if (recipe) return [{ label: "Templates", href: "/dashboard/recipes" }, { label: recipeById(recipe[1])?.name ?? "Template" }];
+  const skill = pathname.match(/^\/dashboard\/admin\/skills\/([^/]+)(?:\/v\/(\d+))?/);
+  if (skill && !TITLES[pathname]) {
+    const name = skillSlot(skill[1])?.name ?? "Skill";
+    return [{ label: "Skills", href: "/dashboard/admin/skills" }, skill[2] ? { label: name, href: `/dashboard/admin/skills/${skill[1]}` } : { label: name }, ...(skill[2] ? [{ label: `v${skill[2]}` }] : [])];
+  }
   return [{ label: TITLES[pathname] ?? "Dashboard" }];
 }

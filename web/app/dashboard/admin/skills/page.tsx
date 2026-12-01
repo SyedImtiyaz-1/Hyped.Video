@@ -2,43 +2,62 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SKILL_SLOTS, type SkillLint } from "@launchreel/core/skills";
 import { Badge } from "@/components/ui/badge";
-import { ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { PageBody, PageHeader } from "@/components/ui/page";
 import { getDb } from "@/lib/db";
-import { adminUser } from "@/lib/skills";
-import { ImportSkills } from "./import-skills";
-import { kb, STATUS_TONE } from "./status";
+import { skillsUser } from "@/lib/skills";
+import { kb, STATUS_TONE, statusLabel } from "./status";
 
 export const metadata = { title: "Skills" };
 export const dynamic = "force-dynamic";
 
 /** The skills pipeline's home (docs/SKILLS_PIPELINE.md): every skill with its live version and the newest one. */
 export default async function SkillsPage() {
-  if (!(await adminUser())) notFound();
+  const user = await skillsUser();
+  if (!user) notFound();
   const db = await getDb();
   const [versions, live] = await Promise.all([
-    db.skillVersion.findMany({ orderBy: { version: "desc" }, select: { id: true, skillId: true, version: true, folder: true, status: true, lint: true, bytes: true, updatedAt: true } }),
+    db.skillVersion.findMany({ orderBy: { version: "desc" }, select: { id: true, skillId: true, version: true, folder: true, status: true, lint: true, bytes: true, updatedAt: true, authorId: true, authorName: true, note: true, reviewNote: true, reviewedBy: true, submittedAt: true } }),
     db.skillLive.findMany(),
   ]);
   const empty = versions.length === 0;
+  const admin = user.role === "admin";
+  // What needs someone: versions waiting for review (an admin reviews others'; a contributor sees their own), and a
+  // contributor's drafts sent back with changes to make.
+  const waiting = versions.filter((v) => v.status === "review" && (admin || v.authorId === user.id));
+  const sentBack = versions.filter((v) => v.status === "draft" && v.reviewNote && v.authorId === user.id);
+  const slotName = (id: string) => SKILL_SLOTS.find((s) => s.id === id)?.name ?? id;
 
   return (
     <>
       <PageHeader
         title="Skills"
         description="The instructions the video agent follows, one skill per kind of video. Write a version, test it, compare it with the live one, then publish."
-        actions={
-          <>
-            <ButtonLink href="/dashboard/admin" size="sm">Unit economics</ButtonLink>
-            <ImportSkills empty={empty} />
-          </>
-        }
       />
       <PageBody className="space-y-6">
+        {(waiting.length > 0 || sentBack.length > 0) && (
+          <Card className="overflow-hidden">
+            <CardHeader
+              title={admin ? "Waiting for review" : "Your versions in review"}
+              description={admin ? "Open one to approve it or ask for changes. Nobody reviews their own version." : "An admin reviews each one. Drafts sent back show what to change."}
+            />
+            <ul className="divide-y divide-gray-alpha-400 text-sm">
+              {[...sentBack, ...waiting].map((v) => (
+                <li key={v.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3">
+                  <Link href={`/dashboard/admin/skills/${v.skillId}/v/${v.version}`} className="font-medium text-gray-1000 hover:underline">
+                    {slotName(v.skillId)} v{v.version}
+                  </Link>
+                  <Badge tone={v.status === "review" ? STATUS_TONE.review : "red"}>{v.status === "review" ? statusLabel(v.status) : "changes asked"}</Badge>
+                  <span className="text-gray-900">by {v.authorName ?? "someone"}</span>
+                  <span className="min-w-0 flex-1 truncate text-gray-900">{v.status === "review" ? (v.note ?? "") : `${v.reviewedBy ?? "An admin"}: ${v.reviewNote}`}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
         {empty && (
           <Card className="px-5 py-4 text-sm text-gray-900">
-            No versions yet. Choose <b className="text-gray-1000">Import</b> and pick the repo&apos;s <code className="font-mono text-[13px]">runner/skills</code> folder:
+            No versions yet. Open <b className="text-gray-1000">Import</b> in the sidebar and pick the repo&apos;s <code className="font-mono text-[13px]">runner/skills</code> folder:
             <code className="font-mono text-[13px]"> brag-slim</code> becomes version 1 of every scenario, recorded as live (it&apos;s what production runs today), and
             Hyped&apos;s own skills become version 2.
           </Card>
@@ -85,7 +104,7 @@ export default async function SkillsPage() {
                         {newest ? (
                           <span className="inline-flex items-center gap-2">
                             v{newest.version}
-                            <Badge tone={STATUS_TONE[newest.status] ?? "gray"}>{newest.status}</Badge>
+                            <Badge tone={STATUS_TONE[newest.status] ?? "gray"}>{statusLabel(newest.status)}</Badge>
                             <span className="font-mono text-xs text-gray-900">{newest.folder}</span>
                           </span>
                         ) : (
@@ -111,8 +130,9 @@ export default async function SkillsPage() {
           </div>
         </Card>
         <p className="text-xs text-gray-900">
-          Step 1 of the pipeline: versions, the editor and the checks. Testing, scores, compare and publish come next (docs/SKILLS_PIPELINE.md). Nothing here
-          changes what production runs yet.
+          {admin
+            ? "Contributors draft and send versions for review; admins approve them or ask for changes. Testing, scores, compare and publish come next (docs/SKILLS_PIPELINE.md). Nothing here changes what production runs yet."
+            : "Start a draft from any version, change it, and send it for review when its check passes. An admin approves it or asks for changes. Nothing here changes what production runs yet."}
         </p>
       </PageBody>
     </>
