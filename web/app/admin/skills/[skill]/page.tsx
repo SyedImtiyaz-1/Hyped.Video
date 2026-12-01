@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { skillSlot, type SkillLint } from "@launchreel/core/skills";
+import type { SkillLint } from "@launchreel/core/skills";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { PageBody, PageHeader } from "@/components/ui/page";
 import { getDb } from "@/lib/db";
-import { canEdit, skillsUser } from "@/lib/skills";
+import { canEdit, findSkill, skillsUser } from "@/lib/skills";
 import { kb, STATUS_TONE, statusLabel } from "../status";
 import { NewDraftButton } from "./new-draft";
 
@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ skill: string }> }) {
   const { skill } = await params;
-  return { title: `${skillSlot(skill)?.name ?? "Skill"} · Skills` };
+  return { title: `${(await findSkill(skill).catch(() => null))?.name ?? "Skill"} · Skills` };
 }
 
 const when = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -22,7 +22,7 @@ const when = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month:
 /** One skill's versions, newest first: who wrote each, what it changed, its check, and a way to start a new draft. */
 export default async function SkillPage({ params }: { params: Promise<{ skill: string }> }) {
   const { skill } = await params;
-  const slot = skillSlot(skill);
+  const slot = await findSkill(skill);
   const user = await skillsUser();
   if (!slot || !user) notFound();
   const db = await getDb();
@@ -37,7 +37,7 @@ export default async function SkillPage({ params }: { params: Promise<{ skill: s
     <>
       <PageHeader
         title={slot.name}
-        description={`${slot.about}. Folder: ${slot.folder}${slot.kind === "shared" ? " (read by every scenario)" : ""}.`}
+        description={`${slot.about.replace(/\.$/, "")}. Folder: ${slot.folder}${slot.kind === "shared" ? " (read by every scenario)" : ""}.`}
         actions={
           <>
             <ButtonLink href="/admin/skills" size="sm">All skills</ButtonLink>

@@ -310,6 +310,11 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   "Need any help?" mail link is removed (Taibanaz, 1 Dec). Then the admin area moved to **/admin**, opened by its
   address with no sidebar link (Taibanaz, 1 Dec): `app/admin` (its layout is the dashboard's), `/admin` → Skills,
   unit economics at `/admin/economics`, `/dashboard/admin/*` redirects there, `/admin(.*)` signed-in only.
+  PRs #25 (skills team, admin) and #26 (Settings) merged 1 Dec. Then (branch `admin/header-buttons`): Import and Add
+  buttons on Skills; Add = a brand-new skill (Taibanaz, 1 Dec), not a draft: `/admin/skills/new` (name + what it's for)
+  makes a `Skill` row (`about`, `folder` hyped-<id>, `createdBy`) and a version 1 draft with a starter SKILL.md, then
+  opens the editor; `allSkills()`/`findSkill()` in `lib/skills.ts` list built-in and added skills. The runner doesn't
+  use an added skill until the pipeline routes to it (Syed's later steps).
 - Settings additions (Taibanaz, 1 Dec, same branch): a Notifications tab (User `notifyReady`, `notifyFailed`,
   `notifyLowCredits`, `notifyNews`; render's `sendJobEmail` skips a switched-off email and adds a low-credits line at 1
   or 0 left, by the balance that paid); "Made with Hyped" consent in Profile (`showcaseOk`, `showcaseAt`, off by

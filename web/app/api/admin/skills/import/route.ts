@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { cleanSkillPack, skillSlot } from "@launchreel/core/skills";
-import { authorName, createVersion, skillsUser } from "@/lib/skills";
+import { cleanSkillPack } from "@launchreel/core/skills";
+import { authorName, createVersion, findSkill, skillsUser } from "@/lib/skills";
 
 type Entry = { skillId?: unknown; folder?: unknown; files?: unknown; live?: unknown };
 
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   const checked = [];
   for (const entry of entries) {
     const skillId = typeof entry.skillId === "string" ? entry.skillId : "";
-    if (!skillSlot(skillId)) return NextResponse.json({ error: `There's no skill "${skillId}".` }, { status: 400 });
+    if (!(await findSkill(skillId))) return NextResponse.json({ error: `There's no skill "${skillId}".` }, { status: 400 });
     const clean = cleanSkillPack({ folder: entry.folder, files: entry.files });
     if ("error" in clean) return NextResponse.json({ error: `${String(entry.folder)}: ${clean.error}` }, { status: 400 });
     checked.push({ skillId, pack: clean.pack, live: entry.live === true && user.role === "admin" });

@@ -1,20 +1,19 @@
 import { notFound } from "next/navigation";
-import { skillSlot } from "@launchreel/core/skills";
 import { getDb } from "@/lib/db";
-import { canEdit, canReview, readPack, skillsUser } from "@/lib/skills";
+import { canEdit, canReview, findSkill, readPack, skillsUser } from "@/lib/skills";
 import { SkillEditor } from "./skill-editor";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ skill: string; version: string }> }) {
   const { skill, version } = await params;
-  return { title: `${skillSlot(skill)?.name ?? "Skill"} v${version} · Skills` };
+  return { title: `${(await findSkill(skill).catch(() => null))?.name ?? "Skill"} v${version} · Skills` };
 }
 
 /** One version of a skill in the editor: a draft to change, or any other version to read and start a draft from. */
 export default async function SkillVersionPage({ params }: { params: Promise<{ skill: string; version: string }> }) {
   const { skill, version } = await params;
-  const slot = skillSlot(skill);
+  const slot = await findSkill(skill);
   const n = Number(version);
   const user = await skillsUser();
   if (!slot || !Number.isInteger(n) || !user) notFound();
