@@ -134,14 +134,14 @@ export function SkillEditor({ skill, version, pack, missing, review }: { skill: 
       return setMessage({ tone: "error", text: "Couldn't discard the draft. Try again." });
     }
     setDirty(false);
-    router.push(`/dashboard/admin/skills/${skill.id}`);
+    router.push(`/admin/skills/${skill.id}`);
   };
 
   return (
     <div className="flex h-[calc(100dvh-var(--header-h,0px))] min-h-[560px] flex-col">
       {/* The bar: where you are, the note, and what you can do with this version. */}
       <div className="flex flex-wrap items-center gap-3 border-b border-gray-alpha-400 bg-background-100 px-4 py-3 md:px-6">
-        <Link href={`/dashboard/admin/skills/${skill.id}`} className="inline-flex items-center gap-1.5 text-sm text-gray-900 hover:text-gray-1000">
+        <Link href={`/admin/skills/${skill.id}`} className="inline-flex items-center gap-1.5 text-sm text-gray-900 hover:text-gray-1000">
           <ArrowLeft className="size-4" />
           {skill.name}
         </Link>

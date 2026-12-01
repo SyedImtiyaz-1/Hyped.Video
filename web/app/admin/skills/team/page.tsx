@@ -28,7 +28,7 @@ export default async function SkillsTeamPage() {
       <PageHeader
         title="Skills team"
         description="Invite the people who write skills. Contributors draft versions and send them for review; admins also review them, import and manage this team."
-        actions={<ButtonLink href="/dashboard/admin/skills" size="sm">All skills</ButtonLink>}
+        actions={<ButtonLink href="/admin/skills" size="sm">All skills</ButtonLink>}
       />
       <PageBody className="space-y-6">
         <TeamManager

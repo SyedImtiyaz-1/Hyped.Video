@@ -6,7 +6,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { PageBody, PageHeader } from "@/components/ui/page";
 import { isDemo } from "@/lib/demo";
 import { isAdmin, requireUser } from "@/lib/user";
-import { Stat } from "../stat";
+import { Stat } from "../../dashboard/stat";
 
 export const metadata = { title: "Admin" };
 export const dynamic = "force-dynamic";
@@ -45,7 +45,7 @@ export default async function Admin() {
       <PageHeader
         title="Unit economics"
         description="Last 30 days, from metered jobs. Failed renders count toward cost."
-        actions={<ButtonLink href="/dashboard/admin/skills" size="sm">Skills</ButtonLink>}
+        actions={<ButtonLink href="/admin/skills" size="sm">Skills</ButtonLink>}
       />
       <PageBody className="space-y-8">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

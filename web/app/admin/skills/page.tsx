@@ -44,7 +44,7 @@ export default async function SkillsPage() {
             <ul className="divide-y divide-gray-alpha-400 text-sm">
               {[...sentBack, ...waiting].map((v) => (
                 <li key={v.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3">
-                  <Link href={`/dashboard/admin/skills/${v.skillId}/v/${v.version}`} className="font-medium text-gray-1000 hover:underline">
+                  <Link href={`/admin/skills/${v.skillId}/v/${v.version}`} className="font-medium text-gray-1000 hover:underline">
                     {slotName(v.skillId)} v{v.version}
                   </Link>
                   <Badge tone={v.status === "review" ? STATUS_TONE.review : "red"}>{v.status === "review" ? statusLabel(v.status) : "changes asked"}</Badge>
@@ -85,7 +85,7 @@ export default async function SkillsPage() {
                   return (
                     <tr key={slot.id} className="border-b border-gray-alpha-400 last:border-0 hover:bg-gray-alpha-100">
                       <td className="px-5 py-3">
-                        <Link href={`/dashboard/admin/skills/${slot.id}`} className="font-medium text-gray-1000 hover:underline">
+                        <Link href={`/admin/skills/${slot.id}`} className="font-medium text-gray-1000 hover:underline">
                           {slot.name}
                         </Link>
                         {slot.kind === "shared" && <span className="ml-2 text-xs text-gray-900">shared</span>}

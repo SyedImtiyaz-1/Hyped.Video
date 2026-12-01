@@ -28,6 +28,9 @@ export default {
     return [
       { source: "/templates", destination: "/recipes", permanent: true },
       { source: "/dashboard/templates", destination: "/dashboard/recipes", permanent: true },
+      // The admin area moved to /admin (Taibanaz, 1 Dec 2026).
+      { source: "/dashboard/admin", destination: "/admin", permanent: false },
+      { source: "/dashboard/admin/:path*", destination: "/admin/:path*", permanent: false },
     ];
   },
 };

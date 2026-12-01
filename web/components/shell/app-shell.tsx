@@ -14,7 +14,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { LinkPending } from "@/components/ui/link-pending";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { goToHomeSection, useHomeSection, type HomeSection } from "./home-section";
-import { ACCOUNT_NAV, ADMIN_AREA, ADMIN_MENU, ADMIN_NAV, BACK_TO_APP, MAIN_NAV, NEW_PROJECT, PRIMARY_NAV, SKILLS_NAV, adminMenuActive, breadcrumbs, isActive, navActive, type NavItem } from "./nav";
+import { ACCOUNT_NAV, ADMIN_AREA, ADMIN_MENU, BACK_TO_APP, MAIN_NAV, NEW_PROJECT, PRIMARY_NAV, adminMenuActive, breadcrumbs, isActive, navActive, type NavItem } from "./nav";
 import { LogOutButton } from "./log-out-button";
 import { SearchBox } from "./search-box";
 
@@ -209,8 +209,6 @@ function Sidebar({ credits, reelCredits = 0, email, isAdmin, skillsRole, userSlo
         {ACCOUNT_NAV.map((item) => (
           <SideLink key={item.href} item={item} active={lit(item)} onClick={go(item.href)} collapsed={collapsed} muted />
         ))}
-        {isAdmin && <SideLink item={ADMIN_NAV} active={lit(ADMIN_NAV)} onClick={go(ADMIN_NAV.href)} collapsed={collapsed} muted />}
-        {!isAdmin && skillsRole && <SideLink item={SKILLS_NAV} active={lit(SKILLS_NAV)} onClick={go(SKILLS_NAV.href)} collapsed={collapsed} muted />}
         <div className={cn("flex items-center gap-2 pt-2", collapsed && "flex-col")}>
           {userSlot}
           {!collapsed && <span className="min-w-0 flex-1 truncate text-[13px] text-gray-900">{email}</span>}

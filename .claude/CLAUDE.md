@@ -307,7 +307,9 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   sidebar shows its own menu instead of Home, Projects and Templates (`ADMIN_MENU` in `components/shell/nav.ts`):
   Back to Hyped, then Skills, Team (skills admins), Import (its own page, `/dashboard/admin/skills/import`) and Unit
   economics (ADMIN_USER_IDS only); no What's new card there; the header's buttons on Skills are gone. The sidebar's
-  "Need any help?" mail link is removed (Taibanaz, 1 Dec).
+  "Need any help?" mail link is removed (Taibanaz, 1 Dec). Then the admin area moved to **/admin**, opened by its
+  address with no sidebar link (Taibanaz, 1 Dec): `app/admin` (its layout is the dashboard's), `/admin` → Skills,
+  unit economics at `/admin/economics`, `/dashboard/admin/*` redirects there, `/admin(.*)` signed-in only.
 - Settings additions (Taibanaz, 1 Dec, same branch): a Notifications tab (User `notifyReady`, `notifyFailed`,
   `notifyLowCredits`, `notifyNews`; render's `sendJobEmail` skips a switched-off email and adds a low-credits line at 1
   or 0 left, by the balance that paid); "Made with Hyped" consent in Profile (`showcaseOk`, `showcaseAt`, off by

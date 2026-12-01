@@ -19,7 +19,7 @@ export function NewDraftButton({ skillId, from, primary }: { skillId: string; fr
       setError(body?.error ?? "Couldn't start a draft. Try again.");
       return;
     }
-    router.push(`/dashboard/admin/skills/${skillId}/v/${body.version}`);
+    router.push(`/admin/skills/${skillId}/v/${body.version}`);
   };
   return (
     <span className="inline-flex items-center gap-2">

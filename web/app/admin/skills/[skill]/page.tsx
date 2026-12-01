@@ -40,7 +40,7 @@ export default async function SkillPage({ params }: { params: Promise<{ skill: s
         description={`${slot.about}. Folder: ${slot.folder}${slot.kind === "shared" ? " (read by every scenario)" : ""}.`}
         actions={
           <>
-            <ButtonLink href="/dashboard/admin/skills" size="sm">All skills</ButtonLink>
+            <ButtonLink href="/admin/skills" size="sm">All skills</ButtonLink>
             {newest && <NewDraftButton skillId={slot.id} from={newest.version} primary />}
           </>
         }
@@ -67,7 +67,7 @@ export default async function SkillPage({ params }: { params: Promise<{ skill: s
                   return (
                     <tr key={v.id} className="border-b border-gray-alpha-400 last:border-0 hover:bg-gray-alpha-100">
                       <td className="px-5 py-3 whitespace-nowrap">
-                        <Link href={`/dashboard/admin/skills/${slot.id}/v/${v.version}`} className="font-medium text-gray-1000 hover:underline">
+                        <Link href={`/admin/skills/${slot.id}/v/${v.version}`} className="font-medium text-gray-1000 hover:underline">
                           v{v.version}
                         </Link>{" "}
                         <Badge tone={STATUS_TONE[v.status] ?? "gray"}>{live?.liveVersionId === v.id ? "live" : statusLabel(v.status)}</Badge>
@@ -87,7 +87,7 @@ export default async function SkillPage({ params }: { params: Promise<{ skill: s
                       <td className="px-5 py-3 whitespace-nowrap text-gray-900">{v.authorName ?? "—"}</td>
                       <td className="px-5 py-3 whitespace-nowrap text-gray-900">{when(v.updatedAt)}</td>
                       <td className="px-5 py-3 text-right whitespace-nowrap">
-                        <ButtonLink href={`/dashboard/admin/skills/${slot.id}/v/${v.version}`} size="sm" variant="tertiary">
+                        <ButtonLink href={`/admin/skills/${slot.id}/v/${v.version}`} size="sm" variant="tertiary">
                           {canEdit(user, v) ? "Edit" : "Open"}
                         </ButtonLink>
                       </td>

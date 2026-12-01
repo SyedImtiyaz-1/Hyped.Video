@@ -18,7 +18,7 @@ export default async function ImportSkillsPage() {
       <PageHeader
         title="Import skills"
         description="Bring skill folders in from your computer. Each becomes a new version, so nothing that's there is replaced."
-        actions={<ImportSkills empty after="/dashboard/admin/skills" />}
+        actions={<ImportSkills empty after="/admin/skills" />}
       />
       <PageBody className="space-y-4">
         <Card className="space-y-3 px-5 py-4 text-sm text-gray-900">
