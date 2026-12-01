@@ -287,6 +287,35 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   his Neon invite to her (taibanaz@memoagent.ai, Hyped project only). The changes are additive only (Job.title,
   Job.skillVersion, Job.test; Skill, SkillVersion, SkillRun, SkillLive); a read-only check and an idempotent SQL were
   tested on a local copy of the 3 Oct schema. Daily 10 pm call with Syed from 24 Nov.
+  26 Nov: the Cloudflare account's billing shows **Workers Free** (Workers Paid not active), so render's Containers
+  can't deploy and likely can't run; upgrading is Syed's call (his card). hyped-web's secrets are in place
+  (CLERK_SECRET_KEY, ADMIN_USER_IDS, DODO_*, NEXT_PUBLIC_APP_URL). Asked Syed for Workers Paid plus the Neon invite or
+  `npm run prod:db`. Launch dates (Product Hunt 3 Dec) at risk until it's deployed.
+  30 Nov: Neon's free plan hit its monthly compute limit (100 CU-hours; reset 1 Dec), so the production DB stops until
+  the reset unless Neon is upgraded (Syed's call). Her Neon access is EDITOR on project "hyped" (branch production);
+  the Neon MCP was read-only and project-scoped. Plan for the DB update: a backup branch, then the idempotent SQL in
+  Neon's SQL editor, with Syed's okay.
+- Skills team (Taibanaz, 1 Dec; branch `launch/skill-contributors`): besides ADMIN_USER_IDS, people invited by email
+  on `/dashboard/admin/skills/team` (`SkillMember`: email, role contributor | admin). Contributors read every skill,
+  start drafts, edit and discard their own, import single folders, and send a draft whose check passes for review;
+  admins also edit any draft, review others' versions (approve, or ask for changes with a note) and manage the team;
+  nobody reviews their own. Statuses: draft → review → approved (then step 2's testing). `SkillVersion` gained
+  `submittedAt`, `reviewedBy`, `reviewNote`; a Skills link in the sidebar for team members who aren't site admins.
+  Matched by the email they sign in with (Clerk). Needs the same production DB update (now including SkillMember).
+  Admin (1 Dec, same branch): the launch funnel, margin by pack and recent jobs removed from `/dashboard/admin` (the
+  30-day numbers stay); the sidebar's Admin opens on Skills. In the admin area (any `/dashboard/admin` page) the
+  sidebar shows its own menu instead of Home, Projects and Templates (`ADMIN_MENU` in `components/shell/nav.ts`):
+  Back to Hyped, then Skills, Team (skills admins), Import (its own page, `/dashboard/admin/skills/import`) and Unit
+  economics (ADMIN_USER_IDS only); no What's new card there; the header's buttons on Skills are gone. The sidebar's
+  "Need any help?" mail link is removed (Taibanaz, 1 Dec). Then the admin area moved to **/admin**, opened by its
+  address with no sidebar link (Taibanaz, 1 Dec): `app/admin` (its layout is the dashboard's), `/admin` → Skills,
+  unit economics at `/admin/economics`, `/dashboard/admin/*` redirects there, `/admin(.*)` signed-in only.
+- Settings additions (Taibanaz, 1 Dec, same branch): a Notifications tab (User `notifyReady`, `notifyFailed`,
+  `notifyLowCredits`, `notifyNews`; render's `sendJobEmail` skips a switched-off email and adds a low-credits line at 1
+  or 0 left, by the balance that paid); "Made with Hyped" consent in Profile (`showcaseOk`, `showcaseAt`, off by
+  default; the gallery uses only those videos); Invoices in Plan & billing (each purchase with its Dodo invoice PDF,
+  `/api/billing/invoice/[payment]` checked against the ledger; the billing portal; checkout lets a business add its
+  GSTIN or tax ID and name). Switches save through PATCH `/api/account`. All in the same production SQL.
 
 ## Local development
 - macOS: `npm run dev:all` (database, render Worker on 8787, site on 3001). See `LOCAL_TESTING.md`.

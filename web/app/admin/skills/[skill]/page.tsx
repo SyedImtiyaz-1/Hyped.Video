@@ -6,8 +6,8 @@ import { ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { PageBody, PageHeader } from "@/components/ui/page";
 import { getDb } from "@/lib/db";
-import { adminUser } from "@/lib/skills";
-import { kb, STATUS_TONE } from "../status";
+import { canEdit, skillsUser } from "@/lib/skills";
+import { kb, STATUS_TONE, statusLabel } from "../status";
 import { NewDraftButton } from "./new-draft";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,8 @@ const when = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month:
 export default async function SkillPage({ params }: { params: Promise<{ skill: string }> }) {
   const { skill } = await params;
   const slot = skillSlot(skill);
-  if (!slot || !(await adminUser())) notFound();
+  const user = await skillsUser();
+  if (!slot || !user) notFound();
   const db = await getDb();
   const [versions, live] = await Promise.all([
     db.skillVersion.findMany({ where: { skillId: slot.id }, orderBy: { version: "desc" } }),
@@ -39,7 +40,7 @@ export default async function SkillPage({ params }: { params: Promise<{ skill: s
         description={`${slot.about}. Folder: ${slot.folder}${slot.kind === "shared" ? " (read by every scenario)" : ""}.`}
         actions={
           <>
-            <ButtonLink href="/dashboard/admin/skills" size="sm">All skills</ButtonLink>
+            <ButtonLink href="/admin/skills" size="sm">All skills</ButtonLink>
             {newest && <NewDraftButton skillId={slot.id} from={newest.version} primary />}
           </>
         }
@@ -66,10 +67,10 @@ export default async function SkillPage({ params }: { params: Promise<{ skill: s
                   return (
                     <tr key={v.id} className="border-b border-gray-alpha-400 last:border-0 hover:bg-gray-alpha-100">
                       <td className="px-5 py-3 whitespace-nowrap">
-                        <Link href={`/dashboard/admin/skills/${slot.id}/v/${v.version}`} className="font-medium text-gray-1000 hover:underline">
+                        <Link href={`/admin/skills/${slot.id}/v/${v.version}`} className="font-medium text-gray-1000 hover:underline">
                           v{v.version}
                         </Link>{" "}
-                        <Badge tone={STATUS_TONE[v.status] ?? "gray"}>{live?.liveVersionId === v.id ? "live" : v.status}</Badge>
+                        <Badge tone={STATUS_TONE[v.status] ?? "gray"}>{live?.liveVersionId === v.id ? "live" : statusLabel(v.status)}</Badge>
                         <div className="font-mono text-xs text-gray-900">{v.folder}</div>
                       </td>
                       <td className="max-w-[320px] px-5 py-3 text-gray-900">
@@ -86,8 +87,8 @@ export default async function SkillPage({ params }: { params: Promise<{ skill: s
                       <td className="px-5 py-3 whitespace-nowrap text-gray-900">{v.authorName ?? "—"}</td>
                       <td className="px-5 py-3 whitespace-nowrap text-gray-900">{when(v.updatedAt)}</td>
                       <td className="px-5 py-3 text-right whitespace-nowrap">
-                        <ButtonLink href={`/dashboard/admin/skills/${slot.id}/v/${v.version}`} size="sm" variant="tertiary">
-                          {v.status === "draft" ? "Edit" : "Open"}
+                        <ButtonLink href={`/admin/skills/${slot.id}/v/${v.version}`} size="sm" variant="tertiary">
+                          {canEdit(user, v) ? "Edit" : "Open"}
                         </ButtonLink>
                       </td>
                     </tr>

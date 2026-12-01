@@ -7,10 +7,12 @@ import { cleanSkillPath, lintSkill, SKILL_LIMITS, type SkillPack } from "@launch
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { kb, STATUS_TONE } from "../../../status";
+import { kb, STATUS_TONE, statusLabel } from "../../../status";
 import { NewDraftButton } from "../../new-draft";
 
 type Version = { number: number; status: string; editable: boolean; note: string; author: string | null; parent: number | null };
+/** What this person may do in the version's review, and what its last review said. */
+type Review = { canSubmit: boolean; canWithdraw: boolean; canReview: boolean; own: boolean; reviewedBy: string | null; reviewNote: string | null };
 
 // SKILL.md first, then the folder's files in path order: the order the agent meets them.
 const order = (paths: string[]) => [...paths].sort((a, b) => (a === "SKILL.md" ? -1 : b === "SKILL.md" ? 1 : a.localeCompare(b)));
@@ -20,7 +22,7 @@ const order = (paths: string[]) => [...paths].sort((a, b) => (a === "SKILL.md" ?
  * same one the server runs on save) on the right, live as you type. Drafts save in place (Ctrl+S); other versions are
  * read-only, with a way to start a draft from them.
  */
-export function SkillEditor({ skill, version, pack, missing }: { skill: { id: string; name: string }; version: Version; pack: SkillPack; missing: boolean }) {
+export function SkillEditor({ skill, version, pack, missing, review }: { skill: { id: string; name: string }; version: Version; pack: SkillPack; missing: boolean; review: Review }) {
   const router = useRouter();
   const [files, setFiles] = useState(pack.files);
   const [note, setNote] = useState(version.note);
@@ -98,6 +100,29 @@ export function SkillEditor({ skill, version, pack, missing }: { skill: { id: st
     setConfirm(null);
   };
 
+  // The review: send a draft (saved, check passing), take it back, or (another admin) approve it or ask for changes.
+  const [acting, setActing] = useState(false);
+  const [reviewNote, setReviewNote] = useState("");
+  const act = async (action: "submit" | "withdraw" | "approve" | "changes") => {
+    if (acting) return;
+    if (action === "changes" && !reviewNote.trim()) return setMessage({ tone: "error", text: "Say what to change in the note first." });
+    setActing(true);
+    setMessage(null);
+    const res = await fetch(`/api/admin/skills/${skill.id}/versions/${version.number}/review`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action, note: reviewNote }),
+    }).catch(() => null);
+    setActing(false);
+    if (!res?.ok) {
+      const body = (await res?.json().catch(() => null)) as { error?: string } | null;
+      return setMessage({ tone: "error", text: body?.error ?? "That didn't go through. Try again." });
+    }
+    setReviewNote("");
+    setMessage({ tone: "ok", text: action === "submit" ? "Sent for review" : action === "withdraw" ? "Taken back to draft" : action === "approve" ? "Approved" : "Sent back with your note" });
+    router.refresh();
+  };
+
   const [discarding, setDiscarding] = useState(false);
   const discard = async () => {
     if (discarding) return;
@@ -109,19 +134,19 @@ export function SkillEditor({ skill, version, pack, missing }: { skill: { id: st
       return setMessage({ tone: "error", text: "Couldn't discard the draft. Try again." });
     }
     setDirty(false);
-    router.push(`/dashboard/admin/skills/${skill.id}`);
+    router.push(`/admin/skills/${skill.id}`);
   };
 
   return (
     <div className="flex h-[calc(100dvh-var(--header-h,0px))] min-h-[560px] flex-col">
       {/* The bar: where you are, the note, and what you can do with this version. */}
       <div className="flex flex-wrap items-center gap-3 border-b border-gray-alpha-400 bg-background-100 px-4 py-3 md:px-6">
-        <Link href={`/dashboard/admin/skills/${skill.id}`} className="inline-flex items-center gap-1.5 text-sm text-gray-900 hover:text-gray-1000">
+        <Link href={`/admin/skills/${skill.id}`} className="inline-flex items-center gap-1.5 text-sm text-gray-900 hover:text-gray-1000">
           <ArrowLeft className="size-4" />
           {skill.name}
         </Link>
         <span className="font-semibold text-gray-1000">v{version.number}</span>
-        <Badge tone={STATUS_TONE[version.status] ?? "gray"}>{version.status}</Badge>
+        <Badge tone={STATUS_TONE[version.status] ?? "gray"}>{statusLabel(version.status)}</Badge>
         <span className="font-mono text-xs text-gray-900">{pack.folder}</span>
         {version.parent && <span className="text-xs text-gray-900">from v{version.parent}</span>}
         <input
@@ -147,17 +172,73 @@ export function SkillEditor({ skill, version, pack, missing }: { skill: { id: st
               ) : (
                 <Button size="sm" variant="tertiary" onClick={() => setConfirm("discard")}>Discard draft</Button>
               )}
-              <Button size="sm" variant="primary" disabled={!dirty || saving} onClick={save}>
+              <Button size="sm" variant={review.canSubmit && !dirty ? "secondary" : "primary"} disabled={!dirty || saving} onClick={save}>
                 {saving ? "Saving…" : dirty ? "Save" : "Saved"}
               </Button>
+              {review.canSubmit && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={dirty || !lint.ok || acting}
+                  title={dirty ? "Save first" : !lint.ok ? "Fix what the check found first" : "An admin other than you reviews it"}
+                  onClick={() => act("submit")}
+                >
+                  {acting ? "Sending…" : "Send for review"}
+                </Button>
+              )}
             </>
           ) : (
-            <NewDraftButton skillId={skill.id} from={version.number} primary />
+            <>
+              {review.canWithdraw && (
+                <Button size="sm" variant="tertiary" disabled={acting} onClick={() => act("withdraw")}>
+                  Take back to draft
+                </Button>
+              )}
+              <NewDraftButton skillId={skill.id} from={version.number} primary={!review.canReview} />
+            </>
           )}
         </div>
       </div>
 
       {missing && <div className="border-b border-gray-alpha-400 bg-red-100 px-6 py-2 text-sm text-red-900">This version&apos;s files aren&apos;t in storage.</div>}
+
+      {/* Where it stands in review: changes asked, approved, waiting (for its author), or the review itself (for another admin). */}
+      {version.status === "draft" && review.reviewNote && (
+        <div className="border-b border-gray-alpha-400 bg-amber-100 px-6 py-2 text-sm text-amber-900">
+          <b>{review.reviewedBy ?? "An admin"} asked for changes:</b> {review.reviewNote}
+        </div>
+      )}
+      {version.status === "approved" && (
+        <div className="border-b border-gray-alpha-400 bg-teal-100 px-6 py-2 text-sm text-teal-900">
+          <b>Approved by {review.reviewedBy ?? "an admin"}.</b> {review.reviewNote ?? "It goes to testing next."}
+        </div>
+      )}
+      {version.status === "review" && !review.canReview && (
+        <div className="border-b border-gray-alpha-400 bg-purple-100 px-6 py-2 text-sm text-purple-900">
+          {review.own ? "Sent for review. An admin other than you approves it or asks for changes." : "Waiting for review by an admin other than its author."}
+        </div>
+      )}
+      {review.canReview && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-gray-alpha-400 bg-purple-100 px-6 py-2.5">
+          <span className="text-sm font-medium text-purple-900">Review v{version.number}{version.author ? ` by ${version.author}` : ""}:</span>
+          <input
+            id="review-note"
+            value={reviewNote}
+            onChange={(e) => setReviewNote(e.target.value)}
+            placeholder="Note: what to change, or why it's good (needed to ask for changes)"
+            aria-label="Review note"
+            maxLength={500}
+            className="min-w-[240px] flex-1 rounded-md border border-gray-alpha-400 bg-background-100 px-2.5 py-1.5 text-sm text-gray-1000 outline-none focus:border-gray-alpha-600"
+          />
+          <Button size="sm" variant="secondary" disabled={acting} onClick={() => act("changes")}>
+            Ask for changes
+          </Button>
+          <Button size="sm" variant="primary" disabled={acting} onClick={() => act("approve")}>
+            <Check className="size-4" />
+            Approve
+          </Button>
+        </div>
+      )}
 
       <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)_300px]">
         {/* Files */}

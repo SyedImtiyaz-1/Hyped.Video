@@ -49,7 +49,7 @@ async function planImport(list: FileList): Promise<Plan> {
 }
 
 /** The Import button and its panel: pick a folder, see what it will make, then import. */
-export function ImportSkills({ empty }: { empty: boolean }) {
+export function ImportSkills({ empty, after }: { empty: boolean; after?: string }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -79,7 +79,8 @@ export function ImportSkills({ empty }: { empty: boolean }) {
       return;
     }
     setPlan(null);
-    router.refresh();
+    if (after) router.push(after);
+    else router.refresh();
   };
 
   return (

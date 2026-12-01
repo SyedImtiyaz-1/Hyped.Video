@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { adminUser, authorName, createVersion, readPack } from "@/lib/skills";
+import { authorName, createVersion, readPack, skillsUser } from "@/lib/skills";
 
-/** A new draft of a skill, copied from one of its versions (`from`, a version number), so a change is a small diff. */
+/** A new draft of a skill, copied from one of its versions (`from`, a version number), so a change is a small diff. Anyone on the skills team. */
 export async function POST(req: Request, { params }: { params: Promise<{ skill: string }> }) {
-  const user = await adminUser();
+  const user = await skillsUser();
   if (!user) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const { skill } = await params;
   const body = (await req.json().catch(() => null)) as { from?: unknown } | null;

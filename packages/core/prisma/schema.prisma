@@ -120,7 +120,10 @@ model SkillVersion {
   authorId   String
   authorName String?
   note       String?
-  status     String    @default("draft") // draft | tested | candidate | live | retired
+  status     String    @default("draft") // draft | review | approved | tested | candidate | live | retired
+  submittedAt DateTime? // when its author sent it for review
+  reviewedBy String?    // the admin who approved it or asked for changes (never its author)
+  reviewNote String?    // their note: what to change, or why it was approved
   bytes      Int
   fileCount  Int
   lint       Json      // SkillLint: errors, warnings, sizes (lintSkill in packages/core/src/skills.ts)
@@ -153,6 +156,16 @@ model SkillRun {
 }
 
 /** The live pointer per skill (step 4): what real jobs run, and a candidate on a share of them. */
+/// People who work on skills besides ADMIN_USER_IDS, invited by email from /dashboard/admin/skills/team (Taibanaz,
+/// 1 Dec 2026: the team, by invite). A contributor drafts and submits versions; an admin also reviews, imports and
+/// manages the team. They match by the email they sign in with.
+model SkillMember {
+  email     String   @id // lowercased
+  role      String   // contributor | admin
+  invitedBy String
+  createdAt DateTime @default(now())
+}
+
 model SkillLive {
   skillId            String   @id
   liveVersionId      String
