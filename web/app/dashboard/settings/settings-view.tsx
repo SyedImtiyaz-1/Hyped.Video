@@ -1,6 +1,6 @@
 "use client";
 import { useClerk, useUser } from "@clerk/nextjs";
-import { Bell, CreditCard, Download, KeyRound, Monitor, Moon, SlidersHorizontal, Sun, UserRound } from "lucide-react";
+import { CreditCard, KeyRound, Monitor, Moon, SlidersHorizontal, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -14,12 +14,10 @@ import { cn } from "@/lib/cn";
 import { formatDateTime } from "@/lib/format";
 import { readPrefs, writePrefs, type Prefs } from "@/lib/prefs";
 
-// The parts of Cardboard's account settings (Taibanaz, 3 Nov): Profile, Security, the plan and its billing, Preferences;
-// and Notifications (1 Dec).
+// The parts of Cardboard's account settings (Taibanaz, 3 Nov): Profile, Security, the plan and its billing, Preferences.
 const TABS = [
   { id: "profile", label: "Profile", icon: UserRound },
   { id: "security", label: "Security", icon: KeyRound },
-  { id: "notifications", label: "Notifications", icon: Bell },
   { id: "billing", label: "Plan & billing", icon: CreditCard },
   { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
 ] as const;
@@ -28,10 +26,7 @@ export type SettingsTab = (typeof TABS)[number]["id"];
 // The light button of a card's footer (Save changes).
 const SAVE = buttonClasses({ size: "sm", className: "border-transparent bg-gray-1000 text-background-100 hover:bg-gray-900" });
 
-/** A payment: its Dodo id (for the invoice), when, what it bought and what it cost. */
-export type Purchase = { id: string; date: string; label: string; amount: string };
-type Notify = { notifyReady: boolean; notifyFailed: boolean; notifyLowCredits: boolean; notifyNews: boolean };
-type Props = { tab?: string; demo: boolean; email: string; since: string; credits: number; reelCredits: number; plan: string; notify: Notify; showcase: boolean; purchases: Purchase[]; portal: boolean };
+type Props = { tab?: string; demo: boolean; email: string; since: string; credits: number; reelCredits: number; plan: string };
 
 /**
  * Settings: its menu on the left (the part open lit), that part's cards on the right; on phones the menu is a row. A
@@ -67,18 +62,11 @@ export function SettingsView(props: Props) {
         {tab === "profile" && (
           <>
             {props.demo ? <Profile email={props.email} /> : <EditableProfile email={props.email} />}
-            <Gallery on={props.showcase} demo={props.demo} />
             <Account since={props.since} />
           </>
         )}
         {tab === "security" && <Security demo={props.demo} />}
-        {tab === "notifications" && <Notifications initial={props.notify} demo={props.demo} />}
-        {tab === "billing" && (
-          <>
-            <Billing credits={props.credits} reelCredits={props.reelCredits} plan={props.plan} />
-            <Invoices purchases={props.purchases} portal={props.portal} demo={props.demo} />
-          </>
-        )}
+        {tab === "billing" && <Billing credits={props.credits} reelCredits={props.reelCredits} plan={props.plan} />}
         {tab === "preferences" && <Preferences />}
       </div>
     </div>
@@ -361,133 +349,5 @@ function Preferences() {
         </div>
       </Panel>
     </>
-  );
-}
-
-/** An on/off switch with its name and line, as the settings cards show them. */
-function Toggle({ label, hint, on, disabled, onChange, first }: { label: string; hint: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void; first?: boolean }) {
-  return (
-    <label className={cn("flex items-center justify-between gap-4", !first && "border-t border-gray-alpha-400 pt-4")}>
-      <span>
-        <span className="block text-sm font-medium text-gray-1000">{label}</span>
-        <span className="block text-[13px] text-gray-900">{hint}</span>
-      </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        disabled={disabled}
-        onClick={() => onChange(!on)}
-        className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50", on ? "bg-gray-1000" : "bg-gray-alpha-400")}
-      >
-        <span className={cn("absolute top-0.5 size-5 rounded-full bg-background-100 transition-transform", on ? "translate-x-[22px]" : "translate-x-0.5")} />
-      </button>
-    </label>
-  );
-}
-
-type Note = { tone: "ok" | "error"; text: string } | null;
-
-/**
- * Switches kept on the account (/api/account): each change saves at once and shows straight away; if the save fails,
- * the switch goes back and says so.
- */
-function useAccountSwitches<T extends Record<string, boolean>>(initial: T) {
-  const [values, setValues] = useState(initial);
-  const [note, setNote] = useState<Note>(null);
-  const set = async (key: keyof T & string, on: boolean) => {
-    const before = values[key];
-    setValues((v) => ({ ...v, [key]: on }));
-    setNote(null);
-    const res = await fetch("/api/account", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ [key]: on }) }).catch(() => null);
-    if (!res?.ok) {
-      setValues((v) => ({ ...v, [key]: before }));
-      const body = (await res?.json().catch(() => null)) as { error?: string } | null;
-      setNote({ tone: "error", text: body?.error ?? "Couldn't save. Try again." });
-      return;
-    }
-    setNote({ tone: "ok", text: "Saved" });
-  };
-  return { values, set, note };
-}
-
-function SavedNote({ note }: { note: Note }) {
-  if (!note) return <span>Changes save as you switch them.</span>;
-  return <span className={note.tone === "error" ? "text-red-900" : undefined}>{note.text}</span>;
-}
-
-/** Which emails a finished video or reel sends, plus product news (Taibanaz, 1 Dec 2026). The render Worker reads them. */
-function Notifications({ initial, demo }: { initial: Notify; demo: boolean }) {
-  const { values, set, note } = useAccountSwitches(initial);
-  return (
-    <>
-      <Panel title="Emails about your videos" description="Sent to your sign-in email when a video or reel finishes." footer={<SavedNote note={note} />}>
-        <div className="space-y-4">
-          <Toggle first label="Video is ready" hint="With the watch, download and share links." on={values.notifyReady} disabled={demo} onChange={(on) => set("notifyReady", on)} />
-          <Toggle label="Video didn't finish" hint="Why it failed, and that your credits went back." on={values.notifyFailed} disabled={demo} onChange={(on) => set("notifyFailed", on)} />
-          <Toggle label="Credits running low" hint="A line in the ready email when you have one credit or none left." on={values.notifyLowCredits} disabled={demo} onChange={(on) => set("notifyLowCredits", on)} />
-        </div>
-      </Panel>
-      <Panel title="News">
-        <Toggle first label={`${BRAND.name} updates`} hint="New features and launches, a few times a month at most." on={values.notifyNews} disabled={demo} onChange={(on) => set("notifyNews", on)} />
-      </Panel>
-    </>
-  );
-}
-
-/** Whether their videos may appear in "Made with Hyped" (the gallery and our social posts). Off until they say yes. */
-function Gallery({ on, demo }: { on: boolean; demo: boolean }) {
-  const { values, set, note } = useAccountSwitches({ showcaseOk: on });
-  return (
-    <Panel title="Made with Hyped" description="We'd love to show what you make. Nothing is shared unless you switch this on." footer={<SavedNote note={note} />}>
-      <Toggle
-        first
-        label="Feature my videos"
-        hint={`${BRAND.name} may show videos you make in the Made with Hyped gallery and in our posts. Switch it off and we stop using them.`}
-        on={values.showcaseOk}
-        disabled={demo}
-        onChange={(v) => set("showcaseOk", v)}
-      />
-    </Panel>
-  );
-}
-
-/** Each purchase with its invoice (a PDF from Dodo), the billing portal, and how to put a GSTIN on the invoice. */
-function Invoices({ purchases, portal, demo }: { purchases: Purchase[]; portal: boolean; demo: boolean }) {
-  return (
-    <Panel
-      title="Invoices"
-      description="Buying for a business? At checkout, add your GSTIN or tax ID and your company name: they're printed on the invoice."
-      footer={
-        <>
-          <span>Payments are handled by Dodo Payments, our merchant of record.</span>
-          {portal && !demo && (
-            <form action="/api/billing/portal" method="post">
-              <button type="submit" className="text-gray-1000 underline-offset-2 hover:underline">
-                Billing portal
-              </button>
-            </form>
-          )}
-        </>
-      }
-    >
-      {purchases.length === 0 ? (
-        <p className="text-sm text-gray-900">No purchases yet. Invoices show here after you buy credits.</p>
-      ) : (
-        <ul className="divide-y divide-gray-alpha-400 rounded-xl border border-gray-alpha-400 text-sm">
-          {purchases.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
-              <span className="min-w-[96px] text-gray-900">{formatDateTime(p.date)}</span>
-              <span className="flex-1 font-medium text-gray-1000">{p.label}</span>
-              <span className="tabular-nums text-gray-1000">{p.amount}</span>
-              <a href={`/api/billing/invoice/${encodeURIComponent(p.id)}`} className="inline-flex items-center gap-1.5 text-gray-1000 underline-offset-2 hover:underline">
-                <Download className="size-3.5" />
-                Invoice
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Panel>
   );
 }

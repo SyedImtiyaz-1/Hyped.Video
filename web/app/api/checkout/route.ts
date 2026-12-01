@@ -28,8 +28,7 @@ export async function POST(req: Request) {
         ? { email: user.email }
         : undefined,
     metadata: { userId: user.id, item: key }, // the webhook uses userId to credit the right account
-    // A business can add its GSTIN or tax id and its name, which Dodo prints on the invoice (Settings → Plan & billing).
-    feature_flags: { allow_discount_code: true, allow_customer_editing_email: false, allow_tax_id: true, allow_customer_editing_tax_id: true, allow_customer_editing_business_name: true },
+    feature_flags: { allow_discount_code: true, allow_customer_editing_email: false },
     ...(india ? { billing_currency: "INR" as const, billing_address: { country: "IN" as const }, allowed_payment_method_types: ["upi_intent" as const, "credit" as const, "debit" as const, "apple_pay" as const] } : {}),
     return_url: `${app}/dashboard/billing?paid=1${key in REEL_PACKS ? "#reels" : ""}`,
     cancel_url: `${app}/dashboard/billing`,

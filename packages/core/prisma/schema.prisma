@@ -15,15 +15,6 @@ model User {
   plan             Plan          @default(FREE)
   billingCustomerId     String?  @unique // Dodo Payments customer_id
   billingSubscriptionId String?  // Dodo Payments subscription_id of the active plan
-  // Settings → Notifications (Taibanaz, 1 Dec 2026): the emails the render Worker sends when a job finishes.
-  notifyReady      Boolean       @default(true)  // the video or reel is ready
-  notifyFailed     Boolean       @default(true)  // it didn't finish, and the credits are back
-  notifyLowCredits Boolean       @default(true)  // a line in the ready email when one credit or none is left
-  notifyNews       Boolean       @default(false) // product updates and launch news, opt-in
-  // Settings → Profile: may Hyped show the videos they make in "Made with Hyped" (the gallery, social posts)? Off until
-  // they say yes; showcaseAt is when they last did.
-  showcaseOk       Boolean       @default(false)
-  showcaseAt       DateTime?
   createdAt        DateTime      @default(now())
   jobs             Job[]
   ledger           CreditEntry[]

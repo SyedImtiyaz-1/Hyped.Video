@@ -26,19 +26,14 @@ const paragraph = (line: string) =>
   `<p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#3f3f46;overflow-wrap:anywhere">${esc(line).replace(/https:\/\/[^\s<]+/g, (u) => `<a href="${u}" style="color:${INK};word-break:break-all">${u}</a>`)}</p>`;
 
 /**
- * Sends the one email a finished job gets. Does nothing for a job that isn't finished, a customer with no email, or one
- * who switched that email off (Settings → Notifications). Returns the job's status, so the caller knows whether to alert
- * the owner too (the owner's alert never depends on the customer's switches).
+ * Sends the one email a finished job gets. Does nothing for a job that isn't finished or a customer with no email.
+ * Returns the job's status, so the caller knows whether to alert the owner too.
  */
 export async function sendJobEmail(env: Env, db: Db, jobId: string): Promise<string | null> {
-  const job = await db.job.findUnique({
-    where: { id: jobId },
-    include: { user: { select: { email: true, credits: true, reelCredits: true, notifyReady: true, notifyFailed: true, notifyLowCredits: true } } },
-  });
+  const job = await db.job.findUnique({ where: { id: jobId }, include: { user: { select: { email: true } } } });
   const to = job?.user?.email;
   if (!job || (job.status !== "SUCCEEDED" && job.status !== "FAILED")) return job?.status ?? null;
   if (!to) return job.status;
-  if (job.status === "SUCCEEDED" ? !job.user.notifyReady : !job.user.notifyFailed) return job.status;
 
   const app = env.APP_URL;
   const reel = job.kind === "reel";
@@ -55,12 +50,6 @@ export async function sendJobEmail(env: Env, db: Db, jobId: string): Promise<str
     const detail = [template?.name, RATIO[job.format] ?? job.format, `${job.durationSec}s`].filter(Boolean).join(" · ");
     subject = product ? `Your ${what} for ${product} is ready` : `Your ${what} is ready`;
     lines = [`${detail}.`, `Share it with this link, which previews well on X, LinkedIn and WhatsApp: ${app}/v/${job.id}`];
-    // Credits running low (Settings → Notifications): one line, about the balance that paid for this job.
-    const reels = job.paidWith === "reels";
-    const left = reels ? job.user.reelCredits : job.user.credits;
-    if (job.user.notifyLowCredits && left <= 1) {
-      lines.push(`You have ${reels ? (left === 1 ? "1 reel" : "no reels") : left === 1 ? "1 credit" : "no credits"} left. Top up any time; credits never expire: ${app}/dashboard/billing`);
-    }
     button = { href: page, label: "Watch and download" };
     poster = job.posterUrl;
   } else {
