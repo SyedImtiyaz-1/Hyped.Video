@@ -1,4 +1,5 @@
 import { CircleCheck, Clapperboard, Clock, Coins } from "lucide-react";
+import { ClipperCard } from "@/components/clipper/clipper-card";
 import { PromptBox } from "@/components/create/prompt-box";
 import { serifUpright } from "@/components/create/serif";
 import { CategoryChips, GalleryFilterProvider } from "@/components/recipes/gallery-filter";
@@ -47,6 +48,8 @@ export default async function Home() {
       </section>
 
       <PageBody className="space-y-10 pt-2">
+        {/* The Clipper, a section of its own that opens its page (Taibanaz, 1 Dec 2026). */}
+        <ClipperCard />
         <HomeTabs
           recipes={
             <div className="space-y-10">
