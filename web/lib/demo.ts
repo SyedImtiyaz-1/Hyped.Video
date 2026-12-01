@@ -21,6 +21,12 @@ export const demoUser = (): User => ({
   plan: "FREE",
   billingCustomerId: "cus_demo",
   billingSubscriptionId: null,
+  notifyReady: true,
+  notifyFailed: true,
+  notifyLowCredits: true,
+  notifyNews: false,
+  showcaseOk: false,
+  showcaseAt: null,
   createdAt: ago(60 * 24 * 21),
 });
 
