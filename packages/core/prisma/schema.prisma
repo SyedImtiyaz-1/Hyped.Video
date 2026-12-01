@@ -112,8 +112,13 @@ model Job {
 
 /** A skill the team keeps versions of: a scenario's (launch, update, ...) or a shared one (the core, the review). */
 model Skill {
-  id        String         @id // "launch", "update", ... or "core", "review" (SKILL_SLOTS in packages/core/src/skills.ts)
+  id        String         @id // "launch", "update", ... or "core", "review" (SKILL_SLOTS in packages/core/src/skills.ts), or one added on /admin/skills/new
   name      String
+  // A skill added by the team (Taibanaz, 1 Dec 2026), beside the built-in ones: what it's for (its SKILL.md description
+  // to start with), its folder, and who added it (null for the built-in ones).
+  about     String?
+  folder    String?
+  createdBy String?
   createdAt DateTime       @default(now())
   versions  SkillVersion[]
 }

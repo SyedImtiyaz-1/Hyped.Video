@@ -6,7 +6,7 @@
 // Who does what (Taibanaz, 1 Dec 2026): a contributor reads every skill, starts drafts, edits and discards their own,
 // imports single folders, and submits a draft for review; an admin can also edit any draft, review others' versions
 // (approve, or ask for changes), import the baseline as live, and manage the team. Nobody reviews their own version.
-import { lintSkill, skillPackKey, skillSlot, type SkillLint, type SkillPack } from "@launchreel/core/skills";
+import { lintSkill, SKILL_SLOTS, skillPackKey, skillSlot, type SkillLint, type SkillPack, type SkillSlot } from "@launchreel/core/skills";
 import { getDb } from "./db";
 import { isDemo } from "./demo";
 import { videoBucket } from "./reel-uploads";
@@ -97,12 +97,100 @@ async function writePack(key: string, pack: SkillPack) {
   await (await videoBucket()).put(key, JSON.stringify(pack), { httpMetadata: { contentType: "application/json" } });
 }
 
-/** The Skill row for a slot, made on first use. */
+/** The Skill row for a built-in slot, made on first use; a skill the team added already has its row. */
 async function ensureSkill(skillId: string) {
-  const slot = skillSlot(skillId);
-  if (!slot) throw new Error(`No skill "${skillId}"`);
   const db = await getDb();
-  return db.skill.upsert({ where: { id: slot.id }, update: {}, create: { id: slot.id, name: slot.name } });
+  const slot = skillSlot(skillId);
+  if (slot) return db.skill.upsert({ where: { id: slot.id }, update: {}, create: { id: slot.id, name: slot.name } });
+  const added = await db.skill.findFirst({ where: { id: skillId, createdBy: { not: null } } });
+  if (!added) throw new Error(`No skill "${skillId}"`);
+  return added;
+}
+
+/** A skill as the pages show it: a built-in slot, or one the team added (Taibanaz, 1 Dec 2026). */
+export type SkillInfo = SkillSlot & { added: boolean; addedBy: string | null };
+
+const addedInfo = (row: { id: string; name: string; about: string | null; folder: string | null; createdBy: string | null }): SkillInfo => ({
+  id: row.id,
+  name: row.name,
+  folder: row.folder ?? row.id,
+  kind: "scenario",
+  about: row.about ?? "",
+  added: true,
+  addedBy: row.createdBy,
+});
+
+/** Every skill: the built-in ones first, then the ones the team added, oldest first. */
+export async function allSkills(): Promise<SkillInfo[]> {
+  const added = await (await getDb()).skill.findMany({ where: { createdBy: { not: null } }, orderBy: { createdAt: "asc" } });
+  return [...SKILL_SLOTS.map((s) => ({ ...s, added: false, addedBy: null })), ...added.map(addedInfo)];
+}
+
+/** One skill by its id, built-in or added; null when there's none. */
+export async function findSkill(id: string): Promise<SkillInfo | null> {
+  const slot = skillSlot(id);
+  if (slot) return { ...slot, added: false, addedBy: null };
+  const row = await (await getDb()).skill.findFirst({ where: { id, createdBy: { not: null } } });
+  return row ? addedInfo(row) : null;
+}
+
+// Ids the admin pages use as addresses, which a skill can't take.
+const RESERVED = new Set(["new", "team", "import", "economics"]);
+
+/** A skill's id and folder from its name: "Podcast clips" → podcast-clips, hyped-podcast-clips. */
+export const skillIdFor = (name: string) =>
+  name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 30)
+    .replace(/-+$/, "");
+
+/**
+ * Adds a skill: its row, and version 1 as a draft with a starter SKILL.md (its frontmatter's name is the folder, its
+ * description what the skill is for, which is how the agent will pick it). Anyone on the skills team; the draft goes
+ * through review like any other.
+ */
+export async function addSkill(user: { id: string; email?: string | null }, input: { name: string; about: string }) {
+  const name = input.name.replace(/\s+/g, " ").trim().slice(0, 40);
+  const about = input.about.replace(/\s+/g, " ").trim().slice(0, 300);
+  const id = skillIdFor(name);
+  if (name.length < 2 || !id) return { error: "Give the skill a name of a few letters.", status: 400 } as const;
+  if (about.length < 10) return { error: "Say what the skill is for in a sentence: the agent picks skills by it.", status: 400 } as const;
+  if (RESERVED.has(id) || skillSlot(id) || SKILL_SLOTS.some((s) => s.folder === `hyped-${id}`)) return { error: `"${name}" is taken. Pick another name.`, status: 409 } as const;
+  const db = await getDb();
+  const folder = `hyped-${id}`;
+  const by = authorName(user) ?? user.id;
+  try {
+    await db.skill.create({ data: { id, name, about, folder, createdBy: by } });
+  } catch (err) {
+    if ((err as { code?: string }).code === "P2002") return { error: `There's already a skill called "${name}".`, status: 409 } as const;
+    throw err;
+  }
+  const starter = [
+    "---",
+    `name: ${folder}`,
+    `description: ${about}`,
+    "---",
+    "",
+    `# ${name}`,
+    "",
+    "## When to use it",
+    "",
+    "Say which videos this skill is for, and which it isn't for.",
+    "",
+    "## The story",
+    "",
+    "The scenes in order: what each one shows and says, and how long it runs.",
+    "",
+    "## The look",
+    "",
+    "Type, colour, motion and pace. Link a reference file here if it has one.",
+    "",
+  ].join("\n");
+  const row = await createVersion({ skillId: id, pack: { folder, files: { "SKILL.md": starter } }, note: "Added the skill", author: { id: user.id, name: by } });
+  return { skillId: id, version: row.version } as const;
 }
 
 const lintFields = (lint: SkillLint, pack: SkillPack) => ({

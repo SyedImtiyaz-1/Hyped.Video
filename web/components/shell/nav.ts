@@ -73,6 +73,7 @@ const TITLES: Record<string, string> = {
   "/admin/skills": "Skills",
   "/admin/skills/team": "Team",
   "/admin/skills/import": "Import",
+  "/admin/skills/new": "Add a skill",
 };
 
 export function breadcrumbs(pathname: string): { label: string; href?: string }[] {
@@ -82,7 +83,7 @@ export function breadcrumbs(pathname: string): { label: string; href?: string }[
   if (recipe) return [{ label: "Templates", href: "/dashboard/recipes" }, { label: recipeById(recipe[1])?.name ?? "Template" }];
   const skill = pathname.match(/^\/admin\/skills\/([^/]+)(?:\/v\/(\d+))?/);
   if (skill && !TITLES[pathname]) {
-    const name = skillSlot(skill[1])?.name ?? "Skill";
+    const name = skillSlot(skill[1])?.name ?? skill[1].charAt(0).toUpperCase() + skill[1].slice(1).replace(/-/g, " ");
     return [{ label: "Skills", href: "/admin/skills" }, skill[2] ? { label: name, href: `/admin/skills/${skill[1]}` } : { label: name }, ...(skill[2] ? [{ label: `v${skill[2]}` }] : [])];
   }
   return [{ label: TITLES[pathname] ?? "Dashboard" }];

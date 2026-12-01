@@ -1,11 +1,13 @@
+import { Plus, Upload } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { SKILL_SLOTS, type SkillLint } from "@launchreel/core/skills";
+import type { SkillLint } from "@launchreel/core/skills";
 import { Badge } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { PageBody, PageHeader } from "@/components/ui/page";
 import { getDb } from "@/lib/db";
-import { skillsUser } from "@/lib/skills";
+import { allSkills, skillsUser } from "@/lib/skills";
 import { kb, STATUS_TONE, statusLabel } from "./status";
 
 export const metadata = { title: "Skills" };
@@ -16,9 +18,10 @@ export default async function SkillsPage() {
   const user = await skillsUser();
   if (!user) notFound();
   const db = await getDb();
-  const [versions, live] = await Promise.all([
+  const [versions, live, skills] = await Promise.all([
     db.skillVersion.findMany({ orderBy: { version: "desc" }, select: { id: true, skillId: true, version: true, folder: true, status: true, lint: true, bytes: true, updatedAt: true, authorId: true, authorName: true, note: true, reviewNote: true, reviewedBy: true, submittedAt: true } }),
     db.skillLive.findMany(),
+    allSkills(),
   ]);
   const empty = versions.length === 0;
   const admin = user.role === "admin";
@@ -26,13 +29,28 @@ export default async function SkillsPage() {
   // contributor's drafts sent back with changes to make.
   const waiting = versions.filter((v) => v.status === "review" && (admin || v.authorId === user.id));
   const sentBack = versions.filter((v) => v.status === "draft" && v.reviewNote && v.authorId === user.id);
-  const slotName = (id: string) => SKILL_SLOTS.find((s) => s.id === id)?.name ?? id;
+  const slotName = (id: string) => skills.find((s) => s.id === id)?.name ?? id;
 
   return (
     <>
       <PageHeader
         title="Skills"
         description="The instructions the video agent follows, one skill per kind of video. Write a version, test it, compare it with the live one, then publish."
+        actions={
+          // Import and Add, each opening its page (Taibanaz, 1 Dec 2026).
+          <>
+            <ButtonLink href="/admin/skills/import" size="sm" variant={empty ? "primary" : "secondary"}>
+              <Upload className="size-4" />
+              Import
+            </ButtonLink>
+            {!empty && (
+              <ButtonLink href="/admin/skills/new" size="sm" variant="primary">
+                <Plus className="size-4" />
+                Add
+              </ButtonLink>
+            )}
+          </>
+        }
       />
       <PageBody className="space-y-6">
         {(waiting.length > 0 || sentBack.length > 0) && (
@@ -57,7 +75,7 @@ export default async function SkillsPage() {
         )}
         {empty && (
           <Card className="px-5 py-4 text-sm text-gray-900">
-            No versions yet. Open <b className="text-gray-1000">Import</b> in the sidebar and pick the repo&apos;s <code className="font-mono text-[13px]">runner/skills</code> folder:
+            No versions yet. Open <b className="text-gray-1000">Import</b> and pick the repo&apos;s <code className="font-mono text-[13px]">runner/skills</code> folder:
             <code className="font-mono text-[13px]"> brag-slim</code> becomes version 1 of every scenario, recorded as live (it&apos;s what production runs today), and
             Hyped&apos;s own skills become version 2.
           </Card>
@@ -76,7 +94,7 @@ export default async function SkillsPage() {
                 </tr>
               </thead>
               <tbody>
-                {SKILL_SLOTS.map((slot) => {
+                {skills.map((slot) => {
                   const mine = versions.filter((v) => v.skillId === slot.id);
                   const pointer = live.find((l) => l.skillId === slot.id);
                   const liveVersion = mine.find((v) => v.id === pointer?.liveVersionId);
@@ -89,6 +107,7 @@ export default async function SkillsPage() {
                           {slot.name}
                         </Link>
                         {slot.kind === "shared" && <span className="ml-2 text-xs text-gray-900">shared</span>}
+                        {slot.added && <span className="ml-2 text-xs text-gray-900">added by {slot.addedBy}</span>}
                         <div className="text-xs text-gray-900">{slot.about}</div>
                       </td>
                       <td className="px-5 py-3 whitespace-nowrap">
