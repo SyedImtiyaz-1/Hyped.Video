@@ -422,6 +422,10 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   `/api/billing/invoice/[payment]` checked against the ledger; the billing portal; checkout lets a business add its
   GSTIN or tax ID and name). Switches save through PATCH `/api/account`. All in the same production SQL.
 
+- PR #29 (3 Dec, `launch/editor-ask-ai` → `main`; Taibanaz asked for it): everything from `launch/epidemic-music` (music
+  library, motion-graphics templates, looks, captions, Ask AI as an agent, video from a prompt, matched captions) in
+  one commit, since the parts share files. Render deploys before web; no schema change.
+
 ## Local development
 - macOS: `npm run dev:all` (database, render Worker on 8787, site on 3001). See `LOCAL_TESTING.md`.
 - Windows: Wrangler can't run containers on Windows, so the full stack runs from a clone inside WSL (Ubuntu). For UI
