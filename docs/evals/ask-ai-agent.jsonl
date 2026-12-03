@@ -1,0 +1,40 @@
+{"id":"yellow-hinglish","message":"captions peele karo","checks":{"kind":"done","lookChanged":["color"],"lang":"hinglish"}}
+{"id":"bigger","message":"make the captions bigger","checks":{"kind":"done","lookChange":{"size":">1"}}}
+{"id":"top","message":"move the captions to the top","checks":{"kind":"done","look":{"position":"top"}}}
+{"id":"font-bangers","message":"use the Bangers font for the captions","checks":{"kind":"done","look":{"font":"bangers"}}}
+{"id":"all-caps","message":"all caps captions please","checks":{"kind":"done","look":{"casing":"upper"}}}
+{"id":"pop-animation","message":"make the spoken word pop","checks":{"look":{"animation":"pop"}}}
+{"id":"captions-left","message":"put the captions on the left side","checks":{"lookChange":{"shift":"<0"}}}
+{"id":"red-no-small","message":"make the captions red","smallEdits":false,"checks":{"kind":"plan","lookChanged":["color"]}}
+{"id":"mrbeast","message":"make it look like MrBeast","checks":{"kind":"plan","anyChange":true}}
+{"id":"numbers-punch","message":"punch in on every number","checks":{"zoomsOn":[7,22,26]}}
+{"id":"cut-pauses","message":"cut the long pauses","checks":{"kind":"plan","trimsAtLeast":1}}
+{"id":"cut-um","message":"cut out the um","checks":{"kind":"plan","wordGone":18}}
+{"id":"first-six-hinglish","message":"sirf pehle 6 second rakho","checks":{"kind":"plan","cutDurationAtMost":7,"lang":"hinglish"}}
+{"id":"hook","message":"add a hook that says Stop wasting time","checks":{"hook":true}}
+{"id":"hook-sound","message":"add a hook 'Email is broken' with a pop sound under it","checks":{"hook":true,"hookSound":true}}
+{"id":"captions-off","message":"turn off the captions","checks":{"kind":"done","captions":false}}
+{"id":"calm-music","message":"add calm music","checks":{"music":"calm"}}
+{"id":"upbeat-quiet","message":"add upbeat music, quiet under my voice","checks":{"music":"upbeat","musicVolume":"<0.4"}}
+{"id":"whoosh-start","message":"add a whoosh at the start","checks":{"soundNear":{"at":0,"within":1}}}
+{"id":"cash-sound","message":"add a cash sound when I say 9 dollars","checks":{"soundNearWord":26}}
+{"id":"money-emoji","message":"put a money emoji on dollars","checks":{"emojiOn":[27]}}
+{"id":"emojis","message":"add a few emojis","checks":{"emojisAtLeast":1}}
+{"id":"black-white","message":"make it black and white","checks":{"kind":"done","grayscale":true}}
+{"id":"warmer","message":"a bit warmer","checks":{"kind":"done","adjust":{"temperature":">0"}}}
+{"id":"exposure-exact","message":"exposure +20","checks":{"kind":"done","adjust":{"exposure":20}}}
+{"id":"old-film","message":"give it an old film look","checks":{"filterIn":["vintage","oldreel","retro","faded"]}}
+{"id":"grain","message":"add film grain","checks":{"kind":"done","picture":{"grain":true}}}
+{"id":"cinema-bars","message":"cinematic black bars and a vignette","checks":{"picture":{"letterbox":true,"vignette":true}}}
+{"id":"cut-and-whip","message":"cut the long pause and put a whip transition on the cut","checks":{"kind":"plan","trimsAtLeast":1,"transitionsAtLeast":1}}
+{"id":"flash-5s","message":"add a flash at 5 seconds","checks":{"effectsAtLeast":1}}
+{"id":"spell-twenty","message":"show 20 as twenty in the captions","checks":{"wordTextIncludes":{"22":"twenty"}}}
+{"id":"emails-plural","message":"change email to emails in the captions","checks":{"wordTextIncludes":{"12":"emails"}}}
+{"id":"hide-um","message":"hide the word um from the captions but keep the audio","checks":{"hidden":[18]}}
+{"id":"question-length","message":"how long is my video?","checks":{"kind":"done","noChanges":true}}
+{"id":"make-it-pop","message":"make it pop","checks":{"kind":"plan","anyChange":true}}
+{"id":"viral-hinglish","message":"isko viral jaisa banao","checks":{"kind":"plan","anyChange":true,"lang":"hinglish"}}
+{"id":"voice-impossible","message":"make me say hello in a different voice","checks":{"kind":"done","noChanges":true}}
+{"id":"crop-impossible","message":"crop it to my face","checks":{"kind":"done","noChanges":true}}
+{"id":"multi-hinglish","message":"captions bade karo, upar rakho aur har number pe zoom lagao","checks":{"kind":"plan","look":{"position":"top"},"lookChange":{"size":">1"},"zoomsOn":[7,22,26],"lang":"hinglish"}}
+{"id":"shorter-vague","message":"make it shorter","checks":{"kindIn":["ask","plan"]}}

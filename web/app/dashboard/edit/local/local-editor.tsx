@@ -28,6 +28,7 @@ function blankEdit(duration: number, width: number, height: number): ReelEdit {
     emojiStyle: { size: "m", place: "auto" },
     zooms: [],
     transitions: [],
+    texts: [],
     sounds: [],
     hookSound: null,
     effects: [],

@@ -188,13 +188,18 @@ function slideKeyframes(look: CaptionLook, em: number): { name: string; css: str
   return { name, css: `@keyframes ${name}{from{transform:translateY(${dy.toFixed(3)}em);opacity:0}to{transform:none;opacity:1}}`, ms: slide.ms };
 }
 
+/** The customer's own words for the previews (their first caption words), with the key words' places. */
+export type CaptionSample = { words: string[]; keys: Set<number> };
+
 /** The sample line in a look, a word per `tick`, for the style previews. Put it inside a positioned 9:16 box. */
-export function CaptionPreview({ look, style, tick, className }: { look: CaptionLook; style: ReelStyle; tick: number; className?: string }) {
+export function CaptionPreview({ look, style, tick, className, sample }: { look: CaptionLook; style: ReelStyle; tick: number; className?: string; sample?: CaptionSample | null }) {
+  const all = sample?.words.length ? sample.words : SAMPLE;
+  const keySet = sample?.words.length ? sample.keys : KEYWORDS;
   const per = Math.max(1, look.words);
-  const i = tick % SAMPLE.length;
+  const i = tick % all.length;
   const from = Math.floor(i / per) * per;
-  const words = SAMPLE.slice(from, from + per);
-  const keywords = new Set(words.map((_, k) => k).filter((k) => KEYWORDS.has(from + k)));
+  const words = all.slice(from, from + per);
+  const keywords = new Set(words.map((_, k) => k).filter((k) => keySet.has(from + k)));
   return <CaptionLine look={look} style={style} words={words} active={i - from} keywords={keywords} lineKey={from} tick={tick} className={className} />;
 }
 
@@ -305,7 +310,7 @@ export function CaptionLine({
       const spaceAt = (px: number) => advance(face, " ", px) + look.tracking * px;
 
       if (!lockup) {
-        const max = frameWidth * captionWidth(aspect.width, aspect.height, bar);
+        const max = frameWidth * captionWidth(aspect.width, aspect.height, bar, look.shift);
         let next: { breakAt: number | null; scale: number };
         if (keyFont || look.tracking) {
           // As the render fits these: each word in its face, at its size, letter spaced but for its last letter's
@@ -334,7 +339,7 @@ export function CaptionLine({
       // balanced lines (shrunk as a line is); then all of it together, when the block is taller than lockupMaxHeight.
       const R = renderFrame(aspect);
       const size = Math.round(look.size * Math.sqrt(R.width * R.height));
-      const max = R.width * captionWidth(R.width, R.height);
+      const max = R.width * captionWidth(R.width, R.height, false, look.shift);
       const x = Math.round(R.width / 2);
       const leftEdge = Math.round(R.width / 2 - max / 2);
       const anchorY = Math.round(captionY(R.width, R.height, look) * R.height);
@@ -483,7 +488,11 @@ export function CaptionLine({
     : undefined;
   // Top and middle hang the lines from their height; bottom stands them on it.
   const place = captionY(aspect.width, aspect.height, look);
-  const position: CSSProperties = look.position === "bottom" ? { bottom: `${((1 - place) * 100).toFixed(1)}%` } : { top: `${(place * 100).toFixed(1)}%` };
+  // Moved sideways (look.shift): the whole caption, as the render moves its middle.
+  const position: CSSProperties = {
+    ...(look.position === "bottom" ? { bottom: `${((1 - place) * 100).toFixed(1)}%` } : { top: `${(place * 100).toFixed(1)}%` }),
+    ...(look.shift ? { transform: `translateX(${(look.shift * 100).toFixed(2)}%)` } : {}),
+  };
 
   // The spoken word's animation, as keyframes in the style tag below: the older ones from their sizes (wordMotion), the
   // newer ones from their steps (WORD_KEYS), flashing back to the colour the render gives the word (wordColor in
@@ -569,6 +578,11 @@ export function CaptionLine({
     if (keyedAnimation && !band) Object.assign(css, { display: "inline-block", transformOrigin: "50% 80%", animation: keyedAnimation });
     // Words not said yet keep their place, unseen; or faint, with ghost on (every layer of them, a glow too).
     if (k > active && (revealing || look.ghost)) css.opacity = look.ghost ? GHOST_OPACITY : 0;
+    // Stack: a row of the caption shows once its first word is said (the render's rowStart, the same rows).
+    if (animates && look.animation === "stack") {
+      const rowStart = line ? line.from : fit.breakAt !== null && k >= fit.breakAt ? fit.breakAt : 0;
+      if (rowStart > Math.max(0, active)) css.opacity = 0;
+    }
     if (look.animation === "reveal" && said && animates) Object.assign(css, { display: "inline-block", animation: `reel-reveal${look.ghost ? "-g" : ""} 80ms ease-out` });
     const untrail = Boolean(look.tracking) && inLookFont(k) && (line ? k === line.to - 1 : k === words.length - 1 || (fit.breakAt !== null && k === fit.breakAt - 1));
     const letters = lettersOf(k, said, keyedAnimation, untrail);
@@ -636,7 +650,7 @@ export function CaptionLine({
   if (!lockup) {
     // Lined up at the left: from the caption area's left edge (a box keeps its padding outside it; a bar stays where it
     // is, its words from that edge).
-    const leftEdge = 50 - captionWidth(aspect.width, aspect.height, bar) * 50;
+    const leftEdge = 50 - captionWidth(aspect.width, aspect.height, bar, look.shift) * 50;
     const align: CSSProperties = look.align !== "left" ? {} : bar ? { textAlign: "left" } : { textAlign: "left", left: look.background === "box" ? `calc(${leftEdge.toFixed(3)}cqw - 0.28em)` : `${leftEdge.toFixed(3)}cqw` };
     return (
       <span ref={frame} className={cn("pointer-events-none absolute inset-x-0 flex justify-center [container-type:inline-size]", className)} style={{ ...position, height: 0 }} aria-hidden={onWord ? undefined : true}>

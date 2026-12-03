@@ -1,6 +1,6 @@
 ---
 name: hyped-launch
-description: Use when the job prompt names /hyped-launch (or $hyped-launch) - a launch announcement, teaser or quick tour that introduces a whole product to people who have never seen it. Holds the recipes for Hyped's Launch Day, Teaser and 3 Features in 30 templates, and is the default for the video type "launch" when there's no template. Builds on the core skill `hyped`.
+description: Use when the job prompt names /hyped-launch (or $hyped-launch) - a launch announcement, teaser or quick tour that introduces a whole product to people who have never seen it. Holds the recipes for Hyped's Launch Day, Teaser, 3 Features in 30, Floating Launch, Browser Launch, Kinetic Type, Bento Showcase and Glitch Teaser templates, and is the default for the video type "launch" when there's no template. Builds on the core skill `hyped`.
 ---
 
 # Hyped: launch
@@ -115,12 +115,17 @@ Write the URL the way people type it: lower case, no `https://`, no trailing sla
 |---|---|
 | Template "Launch Day" | [recipes/launch-day.md](recipes/launch-day.md) |
 | Template "Teaser" | [recipes/teaser.md](recipes/teaser.md) |
+| Template "Floating Launch" | [recipes/floating-launch.md](recipes/floating-launch.md) |
+| Template "Browser Launch" | [recipes/browser-launch.md](recipes/browser-launch.md) |
+| Template "Kinetic Type" | [recipes/kinetic-type.md](recipes/kinetic-type.md) |
+| Template "Bento Showcase" | [recipes/bento-showcase.md](recipes/bento-showcase.md) |
+| Template "Glitch Teaser" | [recipes/glitch-teaser.md](recipes/glitch-teaser.md) |
 | Template "3 Features in 30" | [recipes/three-features.md](recipes/three-features.md) |
 | No template, 30 s or shorter | [recipes/three-features.md](recipes/three-features.md) for the per-beat craft, timed by the story shape above (numerals optional) |
 | No template, 45 s or longer | [recipes/launch-day.md](recipes/launch-day.md) |
 
-Use the teaser recipe only with the Teaser template: it hides what the product does on purpose, and every other
-launch video must explain it.
+Use the teaser recipes only with the Teaser and Glitch Teaser templates: they hide what the product does on purpose,
+and every other launch video must explain it.
 
 ## Common failures
 

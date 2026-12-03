@@ -1,14 +1,16 @@
 "use client";
 import { ArrowLeft, Film, FolderOpen, LoaderCircle, Plus, Upload } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { pickAsked, type PickFolder } from "@launchreel/core/project-chat";
+import { pickAsked, type PickFolder, type VideoAsk } from "@launchreel/core/project-chat";
+import { templateById } from "@launchreel/core/templates";
 import { CLIP_ACCEPT } from "@/components/create/use-clip";
 import { Button, ButtonLink } from "@/components/ui/button";
 import type { HandedChat } from "@/lib/clip-handoff";
 import { cn } from "@/lib/cn";
 import { freshSession } from "@/lib/fresh-session";
 import { CHAT_WORDS, chatLang } from "./chat-lang";
-import { ChatPanel, quoted, type ChatMessage, type WorkStep } from "./chat-panel";
+import { ChatPanel, quoted, type ChatMessage, type VideoCard, type WorkStep } from "./chat-panel";
 
 const FOLDERS: Record<PickFolder, string> = { downloads: "Downloads", desktop: "Desktop", videos: "Videos", documents: "Documents", pictures: "Pictures", music: "Music", any: "" };
 
@@ -32,6 +34,22 @@ async function fromComputer(asked: Asked): Promise<File | null> {
 }
 
 /**
+ * Whether a video can be made on this computer (local development: /api/local/video, Docker on Windows): "ready",
+ * "off" (it could, but Docker isn't running or the image isn't built: `problem` says which), or "elsewhere" (not here:
+ * the full stack's render Worker makes it, through /api/jobs).
+ */
+async function videoHere(): Promise<{ here: "ready" | "off" | "elsewhere"; problem: string | null }> {
+  if (!FROM_COMPUTER) return { here: "elsewhere", problem: null };
+  await freshSession();
+  const res = await fetch("/api/local/video").catch(() => null);
+  const data = (await res?.json().catch(() => null)) as { available?: boolean; problem?: string | null; windows?: boolean } | null;
+  if (!res?.ok || !data) return { here: "elsewhere", problem: null };
+  return { here: data.available ? "ready" : data.windows ? "off" : "elsewhere", problem: data.problem ?? null };
+}
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/**
  * A new project before it has anything in it, in the editor's own layout (as Cardboard's empty editor): the library
  * (+ Add), the stage ("Your timeline is empty", Import media), Ask AI, an empty timeline. A clip can be dropped anywhere
  * on it, or picked with Import media, Add or ⌘I / Ctrl+I; `onFile` does the rest, with what was said to Ask AI before
@@ -39,11 +57,16 @@ async function fromComputer(asked: Asked): Promise<File | null> {
  * there at once and the library shows the file asked for until it's chosen (a web page can't take it from the folder
  * itself; a click on it opens the window again); in local development the video comes straight in, with no window.
  * A video Ask AI brings in waits in the library, and a click on it opens it in the editor. An edit asked for now waits
- * for the clip. `busy`: what's happening to the clip (opening, uploading). `note`: what importing does (it may spend a
- * credit).
+ * for the clip. Asked to make a video from a website or repo, Ask AI proposes one as a card (Taibanaz, 3 Dec 2026), and
+ * Make it starts it: a job, the editor opening on it (/api/jobs, as the dashboard's prompt box); in local development
+ * on Windows, made here in Docker (/api/local/video), its steps on the card, then waiting in the library for a click.
+ * `busy`: what's happening to the clip (opening, uploading). `note`: what importing does (it may spend a credit).
  */
 export function EmptyWorkspace({ onFile, busy, error, note }: { onFile: (file: File, chat: HandedChat) => void; busy?: string | null; error?: string | null; note?: React.ReactNode }) {
+  const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
+  const alive = useRef(true);
+  useEffect(() => () => void (alive.current = false), []);
   const [dragging, setDragging] = useState(false);
   const [said, setSaid] = useState<ChatMessage[]>([]);
   const [asking, setAsking] = useState(false);
@@ -84,6 +107,71 @@ export function EmptyWorkspace({ onFile, busy, error, note }: { onFile: (file: F
       if ((err as Error)?.name !== "AbortError") pick();
     }
   };
+  // A proposed video's card, changed in place (found by its ask, which stays the same object).
+  const patchVideo = (ask: VideoAsk, patch: Partial<VideoCard>) => setSaid((s) => s.map((m) => (m.video?.ask === ask ? { ...m, video: { ...m.video, ...patch } } : m)));
+  const makeVideo = async (message: ChatMessage) => {
+    const ask = message.video?.ask;
+    if (!ask || message.video?.state !== "open") return;
+    patchVideo(ask, { state: "starting", error: undefined });
+    try {
+      const { here, problem } = await videoHere();
+      if (here === "off") throw new Error(problem ?? "Docker isn't ready on this computer.");
+      if (here === "ready") {
+        // Made on this computer: started, then followed every few seconds until the video is there.
+        const res = await fetch("/api/local/video", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ask) });
+        const data = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
+        if (!res.ok || !data.id) throw new Error(data.error ?? "The video couldn't start.");
+        patchVideo(ask, { state: "making", local: true, step: "Starting…", seconds: 0 });
+        // A missed answer (the dev server busy compiling, a blip) is asked again; a few in a row end it.
+        let misses = 0;
+        for (;;) {
+          await wait(5000);
+          if (!alive.current) return;
+          const poll = await fetch(`/api/local/video?id=${encodeURIComponent(data.id)}`).catch(() => null);
+          const run = (await poll?.json().catch(() => null)) as { state?: string; step?: string; seconds?: number; file?: string | null; error?: string | null } | null;
+          if (!poll?.ok || !run) {
+            if (poll?.status !== 404 && ++misses < 6) continue;
+            throw new Error(run?.error ?? "Lost track of the video being made. Look in the measurements folder.");
+          }
+          misses = 0;
+          if (run.state === "failed") throw new Error(run.error ?? "The video wasn't made.");
+          if (run.state === "done" && run.file) {
+            const file = await fromComputer({ folder: "any", file: null, path: run.file });
+            if (!file) throw new Error(`Made, but it couldn't be opened here: ${run.file}`);
+            bring(file);
+            patchVideo(ask, { state: "made", step: undefined, seconds: run.seconds });
+            return;
+          }
+          patchVideo(ask, { step: run.step, seconds: run.seconds });
+        }
+      }
+      // The full stack: a job with the template's choices, as the dashboard's prompt box starts one, then its editor.
+      const template = templateById(ask.template);
+      await freshSession();
+      const res = await fetch("/api/jobs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          sourceUrl: ask.url,
+          notes: ask.notes ?? undefined,
+          template: ask.template,
+          format: ask.format,
+          durationSec: ask.durationSec,
+          ...(template ? { videoType: template.videoType, tone: template.tone || undefined, music: template.music, voice: template.voice } : {}),
+          captions: true,
+          quality: "standard",
+          ownershipConfirmed: true,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { id?: string; error?: string; upgrade?: boolean };
+      if (!res.ok || !data.id) throw new Error(`${data.error ?? "The video couldn't start."}${data.upgrade ? " Buy credits under Billing." : ""}`);
+      patchVideo(ask, { state: "making", step: "Opening the editor…" });
+      router.push(`/dashboard/videos/${data.id}/edit`);
+    } catch (err) {
+      patchVideo(ask, { state: "failed", error: err instanceof Error ? err.message : "The video couldn't start." });
+    }
+  };
+
   const ask = async (message: string) => {
     const history = spoken();
     const asked = busy ? null : pickAsked(message);
@@ -123,14 +211,17 @@ export function EmptyWorkspace({ onFile, busy, error, note }: { onFile: (file: F
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ message, history, kept, opened: asked && !direct ? asked.folder : null, found: file?.name ?? null }),
       });
-      const data = (await res.json().catch(() => ({}))) as { reply?: string; pick?: PickFolder | null; file?: string | null; keep?: string | null; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { reply?: string; pick?: PickFolder | null; file?: string | null; keep?: string | null; video?: VideoAsk | null; error?: string };
       // Signed out on this page (the sign-in middleware answers 404): a reload signs it in again.
       if (res.status === 401 || res.status === 404) throw new Error("Your sign-in on this page has expired. Reload the page, then ask again.");
       if (!res.ok || !data.reply) throw new Error(data.error ?? "The assistant didn't answer. Try again in a moment.");
       if (typeof data.keep === "string") setKept(data.keep);
       if (data.keep && data.keep !== kept) steps.push({ title: t.kept, items: [data.keep] });
       if (data.pick && !file) setWanted((w) => ({ folder: data.pick!, file: data.file ?? w?.file ?? null, path: w?.path ?? null, state: w?.state }));
-      setSaid((s) => [...s, { from: "ai", text: data.reply!, work: { ms: Date.now() - started, steps }, lang }]);
+      // A proposed video: a card to make it, with the cost of making it here when that's where it will be made.
+      const video: VideoCard | undefined = data.video ? { ask: data.video, state: "open", local: (await videoHere()).here !== "elsewhere" } : undefined;
+      if (data.video) steps.push({ title: `${t.video.title}: ${templateById(data.video.template)?.name ?? data.video.template}`, items: [data.video.url] });
+      setSaid((s) => [...s, { from: "ai", text: data.reply!, work: { ms: Date.now() - started, steps }, lang, video }]);
     } catch (err) {
       setSaid((s) => [...s, { from: "ai", text: err instanceof Error ? err.message : "The assistant didn't answer.", failed: true }]);
     } finally {
@@ -291,6 +382,8 @@ export function EmptyWorkspace({ onFile, busy, error, note }: { onFile: (file: F
               busy={asking}
               live={live}
               onSend={(m) => void ask(m)}
+              onMakeVideo={(m) => void makeVideo(m)}
+              onCancelVideo={(m) => m.video && patchVideo(m.video.ask, { state: "cancelled" })}
               onUndo={() => {}}
               canUndo={() => false}
               context={kept ? `Waiting for your clip: ${kept}` : undefined}

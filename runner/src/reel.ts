@@ -21,14 +21,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { basename, join, resolve } from "node:path";
 import type { JobResult } from "@launchreel/core/contract";
 import { llmCostUsd, VOICE_TIMINGS_USD_PER_MINUTE, type TokenUsage } from "@launchreel/core/pricing";
-import { boxAlpha, CAPTION_STROKES, captionLimits, captionLines, captionPlace, captionWidth, captionY, cueOf, GHOST_OPACITY, KEY_GLOW, keyFontScale, LINE_SLIDES, LOCKUP_LEADING, lockupKeys, lockupMaxHeight, lockupRows, resolveLook, REVEALING_ANIMATIONS, SHADOW, TYPEWRITER_LETTER, WAVE, weightOf, WEIGHTED_FONTS, WORD_KEYS, wordKeyValues, wordMotion, type CaptionFont, type CaptionLine, type CaptionLook, type CaptionWeight, type ReelLookChanges, type WordKey } from "@launchreel/core/captions";
+import { withCaptionTexts, boxAlpha, CAPTION_STROKES, captionLimits, captionLines, captionPlace, captionWidth, captionY, cueOf, GHOST_OPACITY, KEY_GLOW, keyFontScale, LINE_SLIDES, LOCKUP_LEADING, lockupKeys, lockupMaxHeight, lockupRows, resolveLook, REVEALING_ANIMATIONS, SHADOW, TYPEWRITER_LETTER, WAVE, weightOf, WEIGHTED_FONTS, WORD_KEYS, wordKeyValues, wordMotion, type CaptionFont, type CaptionLine, type CaptionLook, type CaptionWeight, type ReelLookChanges, type WordKey } from "@launchreel/core/captions";
 import { channelExpr, channelSteps, channelWindows, EFFECTS, enableExpr, LEAK, type PlacedEffect } from "@launchreel/core/effects";
 import { EDIT_STYLES, STRENGTH_CUT_GAP, STRENGTH_DENSITY, STRENGTH_ZOOM } from "@launchreel/core/edit-styles";
-import { GRAIN, gradeMatrix, LETTERBOX, parsePicture, VHS, VIGNETTE, type ReelPicture } from "@launchreel/core/picture";
+import { adjustBlur, GRAIN, HALATION, halationMatrix, LETTERBOX, parsePicture, pictureMatrix, SCANLINES, VHS, VIGNETTE, type Matrix, type ReelPicture } from "@launchreel/core/picture";
 import { bigColorOf, bigWords, bigWordText, blankEdit, captionsOn, cleanWordText, EMOJI_SIZE, parseReelEdit, ZOOM_AMOUNT, type BigCasing, type ReelEdit, type ReelFont, type ReelLanguage, type ReelOptions, type ReelSpec, type ReelStyle } from "@launchreel/core/reel";
 import { emojiShows, HOOK_END, HOOK_SOUND, HOOK_START, punchExpr, soundCues, zoomAim, zoomWindows, type SoundCue, type ZoomWindow } from "@launchreel/core/timeline";
 import { cutClock, onCutTimeline, parseTrims, pauseTrims, trimmedWords, trimTotals, type CutClock, type Trim } from "@launchreel/core/trims";
-import { libraryBed, MUSIC_DEFAULT_VOLUME, musicGainDb, ORIGINAL_MUSIC, REEL_MUSIC, type ReelAudio } from "@launchreel/core/music-beds";
+import { bedLabel, libraryBed, MUSIC_DEFAULT_VOLUME, musicGainDb, ORIGINAL_MUSIC, REEL_MUSIC, type ReelAudio } from "@launchreel/core/music-beds";
 import { BROLL_FADE, parseClip, type BrollClip, type BrollShot } from "@launchreel/core/broll";
 import { transitionEffects, transitionJoints, type TransitionJoint } from "@launchreel/core/transitions";
 import { FACES, type Face, type FaceName } from "./fonts.ts";
@@ -475,7 +475,7 @@ function autoEdit(words: Word[], lines: CaptionLine[], plan: Plan, options: Reel
     sounds,
     hookSound,
     effects: [],
-    picture: parsePicture({ filter: "none", strength: 1, grain: false, vignette: false, letterbox: false, ...styled.picture }),
+    picture: parsePicture({ filter: "none", strength: 1, ...styled.picture }),
     cuts,
     hook: plan.hook,
     trims: [],
@@ -484,6 +484,7 @@ function autoEdit(words: Word[], lines: CaptionLine[], plan: Plan, options: Reel
     // Stock B-roll is found after the plan (findBroll), once the cut clock is known.
     broll: [],
     transitions: [],
+    texts: [],
   };
 }
 
@@ -959,10 +960,11 @@ function buildAss(groups: CaptionLine[], keywords: Set<number>, shows: ReturnTyp
   const lockup = look.layout === "lockup";
   // A lockup's line box goes around the whole block (a lower-third bar would cut across its rows).
   const background = lockup && look.background === "bar" ? "box" : look.background;
-  const max = W * captionWidth(W, H, background === "bar");
-  const x = Math.round(W / 2);
+  // Moved sideways (look.shift), the caption area narrows and its middle moves with it.
+  const max = W * captionWidth(W, H, background === "bar", look.shift);
+  const x = Math.round(W * (0.5 + look.shift));
   // Lined up at the left: from the caption area's left edge.
-  const leftEdge = Math.round(W / 2 - max / 2);
+  const leftEdge = Math.round(x - max / 2);
   const stroke = CAPTION_STROKES[look.style];
   const hollow = look.fill === "hollow";
   // Karaoke fills a line as it's said; a lockup's rows take the highlight colour instead (resolveLook sees to it too).
@@ -1299,6 +1301,11 @@ function buildAss(groups: CaptionLine[], keywords: Set<number>, shows: ReturnTyp
       const [flat, unflat] =
         look.background === "band" ? [`\\bord0\\shad0${soft ? "\\blur0" : ""}`, `\\bord${p.outline}\\shad${p.shadow}${soft ? `\\blur${layerBlur("words", p.unit)}` : ""}`] : ["", ""];
       const uncolor = hollow ? "\\1a&HFF&" : `\\1c${tagColor(look.color)}`;
+      // Stack: a row shows once its first word is said (the editor's preview hides the same rows).
+      if (look.animation === "stack" && i > k) {
+        const row = p.lines.find(([a, b]) => i >= a && i < b);
+        if (row && row[0] > k) return `{${alphaOff}${heavy}${big}}${word}{${on}${back}${unbig}}`;
+      }
       // Not said yet: in its place, unseen; with ghost, faint (a key word in its colour).
       if (i > k && (revealing || look.ghost)) {
         if (!look.ghost) return `{${alphaOff}${heavy}${big}}${word}{${on}${back}${unbig}}`;
@@ -2074,15 +2081,23 @@ function pictureChain(frame: Frame, source: Probe, zooms: ZoomWindow[], effects:
 function lookChain(frame: Frame, picture: ReelPicture, effects: PlacedEffect[]): string {
   const { width: W, height: H } = frame;
   const chain: string[] = [];
-  const grade = gradeMatrix(picture.filter, picture.strength);
-  if (grade) {
-    const [rr, rg, rb, ra, gr, gg, gb, ga, br, bg, bb, ba] = grade.map((n) => n.toFixed(4));
-    chain.push(`format=rgba,colorchannelmixer=rr=${rr}:rg=${rg}:rb=${rb}:ra=${ra}:gr=${gr}:gg=${gg}:gb=${gb}:ga=${ga}:br=${br}:bg=${bg}:bb=${bb}:ba=${ba},format=yuv420p`);
+  const mixer = (m: Matrix) => {
+    const [rr, rg, rb, ra, gr, gg, gb, ga, br, bg, bb, ba] = m.map((n) => n.toFixed(4));
+    return `colorchannelmixer=rr=${rr}:rg=${rg}:rb=${rb}:ra=${ra}:gr=${gr}:gg=${gg}:gb=${gb}:ga=${ga}:br=${br}:bg=${bg}:bb=${bb}:ba=${ba}`;
+  };
+  // The look and the colour sliders, one matrix.
+  const grade = pictureMatrix(picture);
+  if (grade) chain.push(`format=rgba,${mixer(grade)},format=yuv420p`);
+  // Halation: the brightest tones, tinted and blurred, screened back over the picture (as the editor's SVG does).
+  if (picture.halation) {
+    chain.push(`format=gbrap,split[halo0][halo1];[halo1]${mixer(halationMatrix())},gblur=sigma=${(HALATION.blur * W).toFixed(2)}[halo2];[halo0][halo2]blend=all_mode=screen,format=yuv420p`);
   }
   if (picture.filter === "vhs" && picture.strength > 0) {
     const shift = Math.max(1, Math.round(VHS.rgb * W * picture.strength));
     chain.push(`rgbashift=rh=${-shift}:bh=${shift}`, `noise=c0s=${Math.round(VHS.noise * 40 * picture.strength)}:c0f=t+u`, `drawgrid=w=iw:h=${Math.max(3, Math.round(VHS.lines * W))}:t=1:c=black@${(VHS.lineAlpha * picture.strength).toFixed(2)}`);
   }
+  const soft = adjustBlur(picture.adjust);
+  if (soft > 0) chain.push(`gblur=sigma=${(soft * W).toFixed(2)}`);
   for (const { level, windows } of channelSteps(effects, "blur")) chain.push(`gblur=sigma=${(level * W).toFixed(2)}:enable='${enableExpr(windows)}'`);
   // Motion blur: the same blur, sideways only.
   // (A vertical sigma of exactly 0 blanks the frame in this ffmpeg; a hundredth of a pixel is none.)
@@ -2101,6 +2116,7 @@ function lookChain(frame: Frame, picture: ReelPicture, effects: PlacedEffect[]):
   const black = channelExpr(effects, "black", "t");
   if (black !== "0") chain.push(`eq=contrast='1-${black}':brightness='if(gt(${black},0),0.005-0.4384*${black},0)':saturation='1-${black}':eval=frame`);
   if (picture.grain) chain.push(`noise=c0s=${GRAIN.strength}:c0f=t+u`);
+  if (picture.scanlines) chain.push(`drawgrid=w=iw:h=${Math.max(3, Math.round(SCANLINES.every * H))}:t=${Math.max(1, Math.round(SCANLINES.thick * H))}:c=black@${SCANLINES.alpha}`);
   if (picture.vignette) chain.push(`vignette=angle=${VIGNETTE.angle.toFixed(4)}`);
   if (picture.letterbox) {
     const bar = Math.round(LETTERBOX * H);
@@ -2394,7 +2410,8 @@ async function main() {
       if (joints.length) log(`${joints.length} transitions: ${joints.map((j) => `${j.kind} ${clock(j.joint)}`).join(", ")}`);
     }
     // With captions off (a product video can turn them off), the lines still time the punch-ins and emojis.
-    const lines = captionLines(view.words, style, look, view);
+    // The spoken lines, with the customer's added captions among them (the editor shows the same).
+    const lines = withCaptionTexts(captionLines(view.words, style, look, view), view.texts);
     const groups = captionsOn(spec.options) ? lines : [];
     const keywords = new Set(view.keywords);
     const hook = spec.options.hook ? cleanHook(view.hook) : "";
@@ -2499,7 +2516,7 @@ async function main() {
         : []),
       `Sound effects: ${cues.length}`,
       view.broll.length ? `B-roll: ${view.broll.map((b) => `"${b.query}" ${clock(b.at)}`).join(", ")}` : "No B-roll",
-      `Audio: ${view.audio.clean ? "noise cleaned" : "as recorded"}${view.audio.music?.track === ORIGINAL_MUSIC ? ", its own soundtrack" : view.audio.music ? `, music "${REEL_MUSIC[view.audio.music.track].label}" at ${Math.round(view.audio.music.volume * 100)}%` : ", no music"}`,
+      `Audio: ${view.audio.clean ? "noise cleaned" : "as recorded"}${view.audio.music?.track === ORIGINAL_MUSIC ? ", its own soundtrack" : view.audio.music ? `, music "${bedLabel(view.audio.music.track, view.audio.music.song)}" at ${Math.round(view.audio.music.volume * 100)}%` : ", no music"}`,
     ];
     log(`${summary.join(" | ")} | plan: ${planned}`);
     finish({

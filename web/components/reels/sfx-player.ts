@@ -109,12 +109,12 @@ export class CuePlayer {
  * speaks (`speaking`), where the render's sidechain compressor dips it about as much. Give it the time every frame.
  */
 export class MusicPlayer {
-  /** A library bed (libraryBed): a product video's own soundtrack plays in the video itself. */
-  music: { track: ReelMusic; volume: number } | null = null;
+  /** A built-in bed's or a library song's file (bedFile): a product video's own soundtrack plays in the video itself. */
+  music: { url: string; volume: number } | null = null;
   speaking: (time: number) => boolean = () => false;
   private source: AudioBufferSourceNode | null = null;
   private gain: GainNode | null = null;
-  private playingTrack: ReelMusic | null = null;
+  private playingUrl: string | null = null;
   private last: number | null = null;
   private starting = false;
 
@@ -123,7 +123,7 @@ export class MusicPlayer {
     if (!ctx || !playing || !this.music) return this.reset();
     const jumped = this.last === null || time < this.last || time - this.last > 0.5;
     this.last = time;
-    if ((jumped || !this.source || this.playingTrack !== this.music.track) && !this.starting) void this.start(time);
+    if ((jumped || !this.source || this.playingUrl !== this.music.url) && !this.starting) void this.start(time);
     const level = 10 ** (musicGainDb(this.music.volume) / 20) * (this.speaking(time) ? 10 ** (MUSIC_DUCK_DB / 20) : 1);
     this.gain?.gain.setTargetAtTime(level, ctx.currentTime, 0.06);
   }
@@ -138,7 +138,7 @@ export class MusicPlayer {
       this.source.disconnect();
     }
     this.source = null;
-    this.playingTrack = null;
+    this.playingUrl = null;
   }
 
   private async start(time: number) {
@@ -146,9 +146,9 @@ export class MusicPlayer {
     const ctx = audio();
     if (!music || !ctx) return;
     this.starting = true;
-    const buffer = await load(musicPreviewUrl(music.track));
+    const buffer = await load(music.url);
     this.starting = false;
-    if (!buffer || this.music?.track !== music.track) return;
+    if (!buffer || this.music?.url !== music.url) return;
     this.reset();
     this.last = time;
     const source = ctx.createBufferSource();
@@ -160,7 +160,7 @@ export class MusicPlayer {
     source.start(0, time % buffer.duration);
     this.source = source;
     this.gain = gain;
-    this.playingTrack = music.track;
+    this.playingUrl = music.url;
   }
 }
 

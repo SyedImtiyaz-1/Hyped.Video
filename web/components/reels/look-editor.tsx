@@ -7,8 +7,8 @@ import { cn } from "@/lib/cn";
 import { CAPTION_FONT_CLASS, CAPTION_FONT_LABEL } from "./caption-fonts";
 import { StyleFrame, useTick } from "./style-picker";
 
-const TEXT_COLORS = ["#FFFFFF", "#FFF4D6", "#FFE135", "#C6FF3D", "#5CE1E6", "#FF4FD8"];
-const HIGHLIGHTS = ["#FFD60A", "#3BF26B", "#C6FF3D", "#FF8A00", "#FF4FD8", "#4C9BFF", "#F2462E"];
+export const TEXT_COLORS = ["#FFFFFF", "#FFF4D6", "#FFE135", "#C6FF3D", "#5CE1E6", "#FF4FD8"];
+export const HIGHLIGHTS = ["#FFD60A", "#3BF26B", "#C6FF3D", "#FF8A00", "#FF4FD8", "#4C9BFF", "#F2462E"];
 const SIZES: [string, number][] = [
   ["S", 0.85],
   ["M", 1],
@@ -32,6 +32,7 @@ const ANIMATIONS: [string, CaptionAnimation, string][] = [
   ["Blur in", "blurin", "Words sharpen out of a blur as they're said"],
   ["Drop", "drop", "Words drop in from big as they're said"],
   ["Flicker", "flicker", "Words flicker on like neon"],
+  ["Stack", "stack", "Lines come in one at a time as they're said, stacking up"],
   ["Fade", "fade", "Each line fades in"],
   ["Slide up", "slideup", "Each line slides up into place"],
   ["Slide down", "slidedown", "Each line drops into place"],
@@ -162,7 +163,7 @@ function Tick({ checked, onChange, children }: { checked: boolean; onChange: (ch
  * capitals, colour and glow, bigger key words, all capitals, and words shown faintly before they're said. Everything left
  * alone stays the style's own.
  */
-export function LookEditor({ style, changes, onChange, fonts, showPreview = true }: { style: ReelStyle; changes: ReelLookChanges; onChange: (update: (changes: ReelLookChanges) => ReelLookChanges) => void; fonts: ReelFont[]; showPreview?: boolean }) {
+export function LookEditor({ style, changes, onChange, fonts, showPreview = true, showPosition = true }: { style: ReelStyle; changes: ReelLookChanges; onChange: (update: (changes: ReelLookChanges) => ReelLookChanges) => void; fonts: ReelFont[]; showPreview?: boolean; showPosition?: boolean }) {
   const tick = useTick();
   const look = resolveLook(style, changes);
   // Each change merges into the latest changes (two quick clicks both count); one set back to the style's own value is
@@ -208,11 +209,13 @@ export function LookEditor({ style, changes, onChange, fonts, showPreview = true
           <Field label="Size">
             <Segmented label="Size" options={SIZES} value={changes.size ?? 1} onChange={(size) => set({ size: size === 1 ? undefined : size })} />
           </Field>
-          <Field label="Position">
-            <Segmented label="Position" options={positions} value={look.position === "top" && style === "behind" ? "middle" : look.position} onChange={(position) => set({ position, offset: undefined })} />
-          </Field>
+          {showPosition && (
+            <Field label="Position">
+              <Segmented label="Position" options={positions} value={look.position === "top" && style === "behind" ? "middle" : look.position} onChange={(position) => set({ position, offset: undefined })} />
+            </Field>
+          )}
         </div>
-        <Field label="Fine position">
+        {showPosition && <Field label="Fine position">
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
@@ -232,7 +235,7 @@ export function LookEditor({ style, changes, onChange, fonts, showPreview = true
             ))}
             <span className="text-xs text-gray-900">{changes.offset ? `${changes.offset < 0 ? "Up" : "Down"} ${Math.round(Math.abs(changes.offset) * 100)}%` : "Or drag the captions on the video"}</span>
           </div>
-        </Field>
+        </Field>}
         <Field label="Words on screen">
           <Segmented label="Words on screen" options={WORDS.map((n) => [String(n), n] as [string, number])} value={look.words} onChange={(words) => set({ words })} />
         </Field>

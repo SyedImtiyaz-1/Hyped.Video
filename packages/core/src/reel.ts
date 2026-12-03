@@ -2,7 +2,7 @@
 // back with word-by-word captions, keyword emphasis, emojis, punch-in zooms, sound effects and an optional hook title.
 // Shared by the web app (options, prices, upload limits), the render Worker and the runner (runner/src/reel.ts).
 // No Prisma here: the browser and the container import it.
-import { parseLookChanges, REEL_STYLES, type CaptionLine, type ReelLookChanges, type ReelStyle } from "./captions";
+import { CAPTION_TEXT, parseLookChanges, REEL_STYLES, type CaptionLine, type CaptionText, type ReelLookChanges, type ReelStyle } from "./captions";
 import { EFFECTS, isReelEffect, type PlacedEffect } from "./effects";
 import { customerError } from "./engines";
 import { parsePicture, type ReelPicture } from "./picture";
@@ -142,7 +142,7 @@ export function videoOptions(captions: boolean, accent?: string | null): ReelOpt
 
 /** An edit that changes nothing: the words, and where the picture cuts from shot to shot. */
 export function blankEdit(duration: number, width: number, height: number, words: ReelEdit["words"], cuts: number[] = []): ReelEdit {
-  return parseReelEdit({ version: 1, duration, width, height, words, cuts }) ?? { version: 1, duration, width, height, words: [], hidden: [], breaks: [], keywords: [], emojis: [], emojiStyle: { size: "m", place: "auto" }, zooms: [], sounds: [], hookSound: null, effects: [], picture: parsePicture(null), cuts: [], hook: "", trims: [], audio: parseAudio(null), broll: [], transitions: [] };
+  return parseReelEdit({ version: 1, duration, width, height, words, cuts }) ?? { version: 1, duration, width, height, words: [], hidden: [], breaks: [], keywords: [], emojis: [], emojiStyle: { size: "m", place: "auto" }, zooms: [], sounds: [], hookSound: null, effects: [], picture: parsePicture(null), cuts: [], hook: "", trims: [], audio: parseAudio(null), broll: [], transitions: [], texts: [] };
 }
 
 /** How far a punch-in goes: a little, a normal punch, or a lot closer. */
@@ -194,6 +194,8 @@ export type ReelEdit = {
   broll: BrollShot[];
   /** Transitions between shots, at jump cuts and cuts (transitions.ts). */
   transitions: PlacedTransition[];
+  /** Captions the customer added, not spoken (CaptionText in captions.ts), on the recording's clock. */
+  texts: CaptionText[];
 };
 
 // What the caption fonts can draw (as the runner checks): Latin, Greek and Cyrillic letters, digits and punctuation.
@@ -290,7 +292,24 @@ export function parseReelEdit(value: unknown, original?: ReelEdit): ReelEdit | n
     audio: parseAudio(v.audio),
     broll: parseBroll(v.broll, duration),
     transitions: parseTransitions(v.transitions, duration),
+    texts: parseCaptionTexts(v.texts, duration),
   };
+}
+
+/** Added captions read back: text the fonts can draw (60 characters at most), inside the video, in time order. */
+export function parseCaptionTexts(value: unknown, duration: number): CaptionText[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((t): CaptionText | null => {
+      const text = typeof t?.text === "string" ? t.text.replace(/\s+/g, " ").trim().slice(0, CAPTION_TEXT.chars) : "";
+      const at = Number(t?.at);
+      if (!text || !DRAWABLE.test(text) || !Number.isFinite(at) || at < 0 || at >= duration - 0.2) return null;
+      const length = Math.min(duration - at, Math.max(CAPTION_TEXT.min, Math.min(CAPTION_TEXT.maxLength, Number(t?.length) || CAPTION_TEXT.length)));
+      return { at: Math.round(at * 100) / 100, length: Math.round(length * 100) / 100, text };
+    })
+    .filter((t): t is CaptionText => t !== null)
+    .sort((a, b) => a.at - b.at)
+    .slice(0, CAPTION_TEXT.max);
 }
 
 function parseExport(value: unknown): ReelExport | undefined {

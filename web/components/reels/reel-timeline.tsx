@@ -371,7 +371,7 @@ export function ReelTimeline({
           },
         ]
       : []),
-    { name: "Music", items: music ? [piece({ kind: "music" }, 0, full - 1, "bg-pink-700/20 text-pink-900 shadow-[inset_2px_0_0_var(--color-pink-700)] hover:bg-pink-700/30", `Music: ${bedLabel(music.track)}, ${Math.round(music.volume * 100)}%`, `♫ ${bedLabel(music.track)} · ${Math.round(music.volume * 100)}%`)] : [] },
+    { name: "Music", items: music ? [piece({ kind: "music" }, 0, full - 1, "bg-pink-700/20 text-pink-900 shadow-[inset_2px_0_0_var(--color-pink-700)] hover:bg-pink-700/30", `Music: ${bedLabel(music.track, music.song)}, ${Math.round(music.volume * 100)}%`, `♫ ${bedLabel(music.track, music.song)} · ${Math.round(music.volume * 100)}%`)] : [] },
   ];
   const tracks = hideEmpty ? all.filter((t) => t.always || t.items.length) : all;
   const hidden = all.length - tracks.length;

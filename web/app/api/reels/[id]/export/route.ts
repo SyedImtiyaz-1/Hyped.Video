@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { musicLocked, ORIGINAL_MUSIC, parseLookChanges, parseReel, parseReelEdit, REEL_FONTS, REEL_MAX_FONTS, REEL_STYLES, reelEditable, type ReelFont, type ReelJob, type ReelStyle } from "@launchreel/core";
+import { musicLocked, ORIGINAL_MUSIC, SONG_MUSIC, parseLookChanges, parseReel, parseReelEdit, REEL_FONTS, REEL_MAX_FONTS, REEL_STYLES, reelEditable, type ReelFont, type ReelJob, type ReelStyle } from "@launchreel/core";
 import { getDb, startExport } from "@/lib/db";
 import { isDemo } from "@/lib/demo";
 import { readEdit, writeEdit } from "@/lib/reel-edits";
@@ -71,6 +71,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!edit) return NextResponse.json({ error: "Every word needs some text, in letters the captions can show." }, { status: 400 });
   const { captions, ...options } = parsed.data.options;
   const video = reel.video;
+  // Songs from the music library (docs/MUSIC_LIBRARY.md) play in the editor; the render mixes them in step 3.
+  if (edit.audio.music?.track === SONG_MUSIC) return NextResponse.json({ error: "Songs from the music library can't be exported yet. Pick one of the five music beds to export now." }, { status: 400 });
   if (video) {
     // What a product video can't take: big words behind a speaker it doesn't have, captions drawn over the ones in its
     // picture (or with no narration to caption), and a new bed that would lose a narration that wasn't kept apart.

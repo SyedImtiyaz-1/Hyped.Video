@@ -1,6 +1,10 @@
 "use client";
 import { CHAT_WORDS, type ChatLang } from "./chat-lang";
-import { ArrowUp, Check, ChevronRight, Copy, LoaderCircle, Undo2 } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, Clapperboard, Copy, ListChecks, LoaderCircle, Undo2 } from "lucide-react";
+import { creditsFor } from "@launchreel/core/pricing";
+import type { VideoAsk } from "@launchreel/core/project-chat";
+import type { AgentPlan } from "@launchreel/core/reel-agent";
+import { templateById } from "@launchreel/core/templates";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { cn } from "@/lib/cn";
 
@@ -13,7 +17,26 @@ export type WorkStep = { title: string; items?: string[]; status?: "done" | "act
  * A message: what the customer asked, or the assistant's answer with what it changed (`step`: the editor's id for it)
  * and how it got there (`work`: how long it took and its steps, behind "Worked for 4s", as Cardboard's chat shows it).
  */
-export type ChatMessage = { from: "you" | "ai"; text: string; changes?: string[]; step?: number; failed?: boolean; work?: { ms: number; steps: WorkStep[] }; lang?: ChatLang };
+export type ChatMessage = {
+  from: "you" | "ai";
+  text: string;
+  changes?: string[];
+  step?: number;
+  failed?: boolean;
+  work?: { ms: number; steps: WorkStep[] };
+  lang?: ChatLang;
+  /** The agent's plan, for the creator to approve (Taibanaz, 3 Dec 2026): open until approved or cancelled. */
+  plan?: { plan: AgentPlan; state: "open" | "approved" | "cancelled"; request: string };
+  /** The agent's question: short answers to pick, each sent as the next message. */
+  options?: string[];
+  /**
+   * A video Ask AI proposes in the empty editor (Taibanaz, 3 Dec 2026): open until Make it or Cancel, then how the
+   * making goes (`local`: made on this computer in Docker, local development; `step` and `seconds` while it runs).
+   */
+  video?: VideoCard;
+};
+
+export type VideoCard = { ask: VideoAsk; state: "open" | "starting" | "making" | "made" | "failed" | "cancelled"; local?: boolean; step?: string; seconds?: number; error?: string };
 
 /** How long the assistant worked: "4s", "1m 12s". */
 export function workTime(ms: number) {
@@ -46,6 +69,11 @@ export function ChatPanel({
   context,
   inputRef,
   fill,
+  onApprove,
+  onCancelPlan,
+  footer,
+  onMakeVideo,
+  onCancelVideo,
 }: {
   messages: ChatMessage[];
   busy: boolean;
@@ -57,6 +85,14 @@ export function ChatPanel({
   context?: string;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   fill?: boolean;
+  /** A plan approved, with the steps kept (their indexes). */
+  onApprove?: (message: ChatMessage, steps: number[]) => void;
+  onCancelPlan?: (message: ChatMessage) => void;
+  /** Under the box: the agent's settings (its model, small edits). */
+  footer?: React.ReactNode;
+  /** A proposed video: Make it, or Cancel. */
+  onMakeVideo?: (message: ChatMessage) => void;
+  onCancelVideo?: (message: ChatMessage) => void;
 }) {
   const [text, setText] = useState(draft ?? "");
   const list = useRef<HTMLDivElement>(null);
@@ -91,6 +127,17 @@ export function ChatPanel({
             {m.from === "ai" && m.work && <Worked work={m.work} lang={m.lang ?? "en"} />}
             <div className={cn("text-[13px] leading-relaxed [overflow-wrap:anywhere]", m.from === "you" ? "max-w-[85%] rounded-2xl bg-gray-alpha-200 px-3.5 py-2 text-gray-1000" : m.failed ? "rounded-lg border border-red-500/40 px-3 py-2 text-red-900" : "w-full text-gray-1000")}>
               {m.text}
+              {m.from === "ai" && m.plan && <PlanCard message={m} lang={m.lang ?? "en"} busy={busy} onApprove={onApprove} onCancel={onCancelPlan} />}
+              {m.from === "ai" && m.video && <VideoPlanCard message={m} lang={m.lang ?? "en"} busy={busy} onMake={onMakeVideo} onCancel={onCancelVideo} />}
+              {m.from === "ai" && Boolean(m.options?.length) && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {m.options!.map((o) => (
+                    <button key={o} type="button" disabled={busy || i !== messages.length - 1} onClick={() => send(o)} className="rounded-full border border-gray-alpha-400 px-2.5 py-1 text-xs text-gray-1000 transition-colors hover:bg-gray-alpha-100 disabled:opacity-40">
+                      {o}
+                    </button>
+                  ))}
+                </div>
+              )}
               {m.from === "ai" && Boolean(m.changes?.length) && (
                 <>
                   <ul className="mt-1.5 space-y-0.5 border-t border-gray-alpha-300 pt-1.5 text-xs text-gray-900">
@@ -147,6 +194,139 @@ export function ChatPanel({
           </button>
         </div>
       </form>
+      {footer}
+    </div>
+  );
+}
+
+/**
+ * The agent's plan, as the creator approves it: the summary, its numbered steps with a tick each (all ticked; untick to
+ * skip one), Approve and Cancel. Typing a change instead sends it as the next message, and the agent plans again.
+ */
+function PlanCard({ message, lang, busy, onApprove, onCancel }: { message: ChatMessage; lang: ChatLang; busy: boolean; onApprove?: (m: ChatMessage, steps: number[]) => void; onCancel?: (m: ChatMessage) => void }) {
+  const { plan, state } = message.plan!;
+  const [kept, setKept] = useState<Set<number>>(() => new Set(plan.steps.map((_, i) => i)));
+  const t = CHAT_WORDS[lang];
+  const open = state === "open";
+  return (
+    <div className="mt-2 rounded-xl border border-gray-alpha-400 bg-gray-alpha-100 p-2.5">
+      <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-gray-900">
+        <ListChecks className="size-3.5" />
+        {t.planned(plan.steps.length)}
+      </p>
+      <ol className="space-y-1">
+        {plan.steps.map((step, i) => (
+          <li key={i}>
+            <label className={cn("flex items-start gap-2 rounded-md px-1 py-1", open && "cursor-pointer hover:bg-gray-alpha-100", !kept.has(i) && "opacity-50")}>
+              <input
+                type="checkbox"
+                checked={kept.has(i)}
+                disabled={!open || busy}
+                onChange={(e) => setKept((k) => { const next = new Set(k); if (e.target.checked) next.add(i); else next.delete(i); return next; })}
+                className="mt-0.5 size-3.5 shrink-0 accent-[#C6FF3D]"
+              />
+              <span className="min-w-0 text-[13px] leading-snug text-gray-1000">
+                <span className="tabular-nums text-gray-900">{i + 1}. </span>
+                {step.what}
+                {step.where && <span className="block text-xs text-gray-900">{step.where}</span>}
+              </span>
+            </label>
+          </li>
+        ))}
+      </ol>
+      {open ? (
+        <>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="button" disabled={busy || !kept.size} onClick={() => onApprove?.(message, [...kept].sort((a, b) => a - b))} className="flex h-8 items-center gap-1.5 rounded-full bg-[#C6FF3D] px-3 text-[13px] font-medium text-black transition-opacity hover:opacity-90 disabled:opacity-40">
+              <Check className="size-3.5" />
+              {t.approve(kept.size, kept.size === plan.steps.length)}
+            </button>
+            <button type="button" disabled={busy} onClick={() => onCancel?.(message)} className="h-8 rounded-full px-3 text-[13px] text-gray-900 hover:bg-gray-alpha-200 hover:text-gray-1000 disabled:opacity-40">
+              {t.cancel}
+            </button>
+          </div>
+          <p className="mt-1.5 text-[11px] text-gray-900">{t.planHint}</p>
+        </>
+      ) : (
+        <p className="mt-2 text-xs text-gray-900">{state === "approved" ? t.approved : t.cancelled}</p>
+      )}
+    </div>
+  );
+}
+
+const SIZES: Record<VideoAsk["format"], string> = { landscape: "16:9", vertical: "9:16", square: "1:1", portrait: "4:5" };
+
+/**
+ * A video Ask AI proposes: the website, template, size, length and credits, then Make it and Cancel; once pressed, how
+ * the making goes (its step and time while it runs, then made or not).
+ */
+function VideoPlanCard({ message, lang, busy, onMake, onCancel }: { message: ChatMessage; lang: ChatLang; busy: boolean; onMake?: (m: ChatMessage) => void; onCancel?: (m: ChatMessage) => void }) {
+  const card = message.video!;
+  const { ask, state } = card;
+  const t = CHAT_WORDS[lang].video;
+  const credits = creditsFor("newVideo", ask.durationSec, "standard");
+  const rows: [string, string][] = [
+    [t.website, ask.url.replace(/^https?:\/\//, "").replace(/\/$/, "")],
+    [t.template, templateById(ask.template)?.name ?? ask.template],
+    [t.size, `${ask.format[0].toUpperCase()}${ask.format.slice(1)} ${SIZES[ask.format]}`],
+    [t.length, `${ask.durationSec} s`],
+    [t.cost, t.credits(credits)],
+  ];
+  return (
+    <div className="mt-2 rounded-xl border border-gray-alpha-400 bg-gray-alpha-100 p-2.5">
+      <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-gray-900">
+        <Clapperboard className="size-3.5" />
+        {t.title}
+      </p>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 px-1 text-[13px]">
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-gray-900">{label}</dt>
+            <dd className="truncate text-gray-1000" title={value}>
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {ask.notes && <p className="mt-1.5 px-1 text-xs text-gray-900">“{ask.notes}”</p>}
+      {state === "open" ? (
+        <>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button type="button" disabled={busy} onClick={() => onMake?.(message)} className="flex h-8 items-center gap-1.5 rounded-full bg-[#C6FF3D] px-3 text-[13px] font-medium text-black transition-opacity hover:opacity-90 disabled:opacity-40">
+              <Clapperboard className="size-3.5" />
+              {t.make}
+            </button>
+            <button type="button" disabled={busy} onClick={() => onCancel?.(message)} className="h-8 rounded-full px-3 text-[13px] text-gray-900 hover:bg-gray-alpha-200 hover:text-gray-1000 disabled:opacity-40">
+              {CHAT_WORDS[lang].cancel}
+            </button>
+          </div>
+          <p className="mt-1.5 text-[11px] text-gray-900">{card.local ? t.local : t.consent(credits)}</p>
+        </>
+      ) : state === "starting" || state === "making" ? (
+        <div className="mt-2 px-1 text-xs" aria-live="polite">
+          <p className="flex items-center gap-1.5 font-medium text-gray-1000">
+            <LoaderCircle className="size-3 animate-spin" />
+            <span className={SHIMMER}>{t.making}</span>
+            {card.seconds !== undefined && <span className="tabular-nums text-gray-900">· {workTime(card.seconds * 1000)}</span>}
+          </p>
+          {card.step && <p className="mt-0.5 truncate text-gray-900" title={card.step}>{card.step}</p>}
+        </div>
+      ) : state === "made" ? (
+        <p className="mt-2 flex items-start gap-1.5 px-1 text-xs text-gray-1000">
+          <Check className="mt-px size-3.5 shrink-0" />
+          <span>
+            {t.made}
+            {card.local && <span className="block text-gray-900">{t.madeHint}</span>}
+          </span>
+        </p>
+      ) : state === "failed" ? (
+        <p className="mt-2 px-1 text-xs text-red-900">
+          {t.failed}
+          {card.error ? `: ${card.error}` : ""}
+        </p>
+      ) : (
+        <p className="mt-2 px-1 text-xs text-gray-900">{CHAT_WORDS[lang].cancelled}</p>
+      )}
     </div>
   );
 }

@@ -1,8 +1,10 @@
 "use client";
 import { Check } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CAPTION_TEMPLATE_GROUPS, CAPTION_TEMPLATES, captionTemplate, type CaptionTemplate, type CaptionTemplateGroup } from "@launchreel/core/caption-templates";
 import { cn } from "@/lib/cn";
+import type { CaptionSample } from "./caption-preview";
+import { useStill } from "./filters-panel";
 import { StyleFrame, useTick } from "./style-picker";
 
 /**
@@ -10,8 +12,28 @@ import { StyleFrame, useTick } from "./style-picker";
  * its changes and (for "Behind you") the big-word fonts, which all stay editable below. `value` is the template the
  * current settings are, if any. Product videos have no speaker to put words behind, so they get no "Behind you".
  */
-export function TemplateGallery({ value, onPick, product = false }: { value?: string; onPick: (template: CaptionTemplate) => void; product?: boolean }) {
+export function TemplateGallery({
+  value,
+  onPick,
+  product = false,
+  grab,
+  sample,
+  onPreview,
+}: {
+  value?: string;
+  onPick: (template: CaptionTemplate) => void;
+  product?: boolean;
+  /** A frame of the customer's clip now (the editor), so the tiles show their own video. */
+  grab?: () => string | null;
+  /** The customer's own words, so the tiles say them (as Cardboard's tiles play your own title). */
+  sample?: CaptionSample | null;
+  /** Shows a template on the video while the pointer is over its tile (null: back to the reel's own). */
+  onPreview?: (template: CaptionTemplate | null) => void;
+}) {
   const tick = useTick();
+  const still = useStill(grab);
+  // Leaving the gallery ends any preview.
+  useEffect(() => () => onPreview?.(null), [onPreview]);
   const groups = CAPTION_TEMPLATE_GROUPS.filter((g) => !(product && g.id === "behind"));
   const [group, setGroup] = useState<CaptionTemplateGroup>(() => {
     const current = value ? captionTemplate(value)?.group : undefined;
@@ -20,8 +42,8 @@ export function TemplateGallery({ value, onPick, product = false }: { value?: st
   const shown = CAPTION_TEMPLATES.filter((t) => t.group === group);
   const hint = groups.find((g) => g.id === group)?.hint;
   return (
-    <div>
-      <div className="-mx-1 mb-3 flex gap-1 overflow-x-auto px-1 sm:mx-0 sm:px-0" role="tablist" aria-label="Template groups">
+    <div className="@container">
+      <div className="mb-3 flex flex-wrap gap-1.5" role="tablist" aria-label="Template groups">
         {groups.map((g) => (
           <button
             key={g.id}
@@ -29,14 +51,14 @@ export function TemplateGallery({ value, onPick, product = false }: { value?: st
             role="tab"
             aria-selected={group === g.id}
             onClick={() => setGroup(g.id)}
-            className={cn("h-8 shrink-0 rounded-full border px-3 text-[13px] transition-colors", group === g.id ? "border-gray-1000 bg-gray-1000 font-medium text-background-100" : "border-gray-alpha-400 text-gray-900 hover:border-gray-alpha-500 hover:text-gray-1000")}
+            className={cn("h-7 shrink-0 rounded-full border px-3 text-[13px] transition-colors", group === g.id ? "border-gray-1000 bg-gray-1000 font-medium text-background-100" : "border-gray-alpha-400 text-gray-900 hover:border-gray-alpha-500 hover:text-gray-1000")}
           >
             {g.label}
           </button>
         ))}
       </div>
-      {/* A row to swipe through on phones, a grid from tablets up, as the caption styles. */}
-      <div className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 sm:mx-0 sm:grid sm:grid-cols-4 sm:gap-3 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-6" role="radiogroup" aria-label="Caption template">
+      {/* As many columns as the gallery's own width takes: three in the editor's narrow panel, more in the reel form. */}
+      <div className="grid grid-cols-3 gap-2 @md:grid-cols-4 @2xl:grid-cols-6 @2xl:gap-3" role="radiogroup" aria-label="Caption template" onPointerLeave={() => onPreview?.(null)}>
         {shown.map((t) => {
           const selected = value === t.id;
           return (
@@ -47,14 +69,20 @@ export function TemplateGallery({ value, onPick, product = false }: { value?: st
               aria-checked={selected}
               aria-label={`${t.name}: ${t.hint}`}
               title={t.hint}
-              onClick={() => onPick(t)}
+              onClick={() => {
+                onPick(t);
+                onPreview?.(null);
+              }}
+              onPointerEnter={() => onPreview?.(t)}
+              onFocus={() => onPreview?.(t)}
+              onBlur={() => onPreview?.(null)}
               className={cn(
-                "relative flex w-[108px] shrink-0 snap-start flex-col overflow-hidden rounded-lg border text-left transition-colors sm:w-auto",
+                "relative flex min-w-0 flex-col overflow-hidden rounded-lg border text-left transition-colors",
                 selected ? "border-gray-1000 ring-1 ring-gray-1000" : "border-gray-alpha-400 hover:border-gray-alpha-500",
               )}
             >
-              <StyleFrame style={t.style} changes={t.look} fonts={t.fonts} tick={tick} />
-              <span className="block border-t border-gray-alpha-400 bg-background-100 px-2 py-1.5 text-[13px] font-medium text-gray-1000">{t.name}</span>
+              <StyleFrame style={t.style} changes={t.look} fonts={t.fonts} tick={tick} still={still} sample={sample} />
+              <span className="block border-t border-gray-alpha-400 bg-background-100 px-1.5 py-1.5 text-[12px] font-medium leading-tight text-gray-1000">{t.name}</span>
               {selected && (
                 <span className="absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full bg-white text-black">
                   <Check className="size-3" strokeWidth={3} />

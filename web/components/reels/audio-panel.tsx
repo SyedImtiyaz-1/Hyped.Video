@@ -1,12 +1,14 @@
 "use client";
 import { Crosshair, Music, Play, Plus, Square, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { ORIGINAL_MUSIC, REEL_MUSIC, REEL_MUSIC_IDS, type ReelAudio, type ReelBed, type ReelMusic } from "@launchreel/core/music-beds";
+import { ORIGINAL_MUSIC, REEL_MUSIC, REEL_MUSIC_IDS, songBed, type ReelAudio, type ReelBed, type ReelMusic, type Song } from "@launchreel/core/music-beds";
 import { musicLocked, type VideoSource } from "@launchreel/core/reel";
 import { REEL_SOUNDS, type ReelSound } from "@launchreel/core/sounds";
 import { Popover } from "@/components/ui/popover";
 import { cn } from "@/lib/cn";
+import { MusicLibrary } from "./music-library";
 import { previewMusic } from "./sfx-player";
+import { stopSongPreview } from "./song-preview";
 import { SoundLabel, SoundPicker } from "./sound-picker";
 
 const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
@@ -22,6 +24,8 @@ export type SoundActions = {
   setClean: (clean: boolean) => void;
   /** A music bed (or none, or a product video's own soundtrack), and its volume (0-1). */
   setMusic: (track: ReelBed | null) => void;
+  /** A song from the music library as the music (picked there, its file already kept). */
+  setSong: (song: Song) => void;
   setMusicVolume: (volume: number) => void;
 };
 
@@ -32,9 +36,11 @@ export type SoundActions = {
  */
 export function AudioPanel({ sounds, hookSound, hookOn, on, time, audio, actions, video = null }: { sounds: { at: number; sound: ReelSound }[]; hookSound: ReelSound | null; hookOn: boolean; on: boolean; time: number; audio: ReelAudio; actions: SoundActions; video?: VideoSource | null }) {
   const locked = musicLocked(video);
-  const tracks: (ReelBed | null)[] = [...(video ? [ORIGINAL_MUSIC as ReelBed] : []), null, ...REEL_MUSIC_IDS];
-  const label = (track: ReelBed | null) => (track === ORIGINAL_MUSIC ? "Its own soundtrack" : track ? REEL_MUSIC[track].label : video?.narrated ? "Narration only" : "No music");
-  const hint = (track: ReelBed | null) =>
+  type Choice = ReelMusic | typeof ORIGINAL_MUSIC | null;
+  const tracks: Choice[] = [...(video ? [ORIGINAL_MUSIC as Choice] : []), null, ...REEL_MUSIC_IDS];
+  const song = songBed(audio.music)?.song ?? null;
+  const label = (track: Choice) => (track === ORIGINAL_MUSIC ? "Its own soundtrack" : track ? REEL_MUSIC[track].label : video?.narrated ? "Narration only" : "No music");
+  const hint = (track: Choice) =>
     track === ORIGINAL_MUSIC ? "As it was made: its music and sounds" : track ? `${REEL_MUSIC[track].mood} · ${REEL_MUSIC[track].bpm} BPM` : video ? (video.narrated ? "Just the narration and the sound effects" : "Silence, with the sound effects") : "Just your voice and the sound effects";
   // Which picker is open: a row's, the hook's, or the new sound's; and the button it hangs from.
   const [open, setOpen] = useState<number | "hook" | "new" | null>(null);
@@ -49,6 +55,7 @@ export function AudioPanel({ sounds, hookSound, hookOn, on, time, audio, actions
   useEffect(() => () => void previewMusic(null), []);
   const hear = (track: ReelMusic) => {
     const next = hearing === track ? null : track;
+    stopSongPreview();
     setHearing(next);
     void previewMusic(next);
   };
@@ -98,11 +105,15 @@ export function AudioPanel({ sounds, hookSound, hookOn, on, time, audio, actions
         <p className="mt-2 text-xs text-gray-900">
           {locked
             ? "This video's narration wasn't kept apart from its music, so its soundtrack stays as it is. Sound effects still go on top."
-            : video
-              ? `A new bed takes the place of its music${video.narrated ? ", under the narration, dipped while it speaks" : ""}, as in the preview. Music by Sascha Ende (ende.app).`
-              : "Laid under your voice and dipped while you speak, as in the preview. Music by Sascha Ende (ende.app)."}
+            : song
+              ? `Using "${song.title}"${song.artist ? ` by ${song.artist}` : ""} from the music library, ${video ? "in place of its music" : "under your voice"}, dipped while ${video ? "the narration speaks" : "you speak"}.`
+              : video
+                ? `A new bed takes the place of its music${video.narrated ? ", under the narration, dipped while it speaks" : ""}, as in the preview. Music by Sascha Ende (ende.app).`
+                : "Laid under your voice and dipped while you speak, as in the preview. Music by Sascha Ende (ende.app)."}
         </p>
       </div>
+
+      <MusicLibrary current={song} disabled={locked} onPick={(picked) => (setHearing(null), void previewMusic(null), actions.setSong(picked))} />
 
       <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-alpha-400 p-3 text-sm">
         <input type="checkbox" checked={on} onChange={(e) => actions.setOn(e.target.checked)} className="mt-0.5 size-4 accent-[var(--ds-gray-1000)]" />

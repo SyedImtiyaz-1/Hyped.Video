@@ -4,12 +4,15 @@
 import { parseLookChanges, type ReelLookChanges, type ReelStyle } from "./captions";
 import type { ReelFont } from "./reel";
 
-export type CaptionTemplateGroup = "simple" | "bold" | "poster" | "glow" | "behind";
+export type CaptionTemplateGroup = "studio" | "simple" | "bold" | "poster" | "glow" | "sticker" | "film" | "behind";
 export const CAPTION_TEMPLATE_GROUPS: readonly { id: CaptionTemplateGroup; label: string; hint: string }[] = [
+  { id: "studio", label: "Studio", hint: "Small, finished words placed where they fit the shot" },
   { id: "simple", label: "Simple", hint: "Quiet subtitles that let the video talk" },
   { id: "bold", label: "Bold", hint: "Loud words and coloured boxes" },
   { id: "poster", label: "Poster", hint: "The key word huge, the rest small around it" },
   { id: "glow", label: "Glow", hint: "Words that light up" },
+  { id: "sticker", label: "Sticker", hint: "One big, bubbly word at a time" },
+  { id: "film", label: "Film", hint: "Serif subtitles, as in an old film" },
   { id: "behind", label: "Behind you", hint: "Big words behind the speaker" },
 ];
 
@@ -28,7 +31,23 @@ export type CaptionTemplate = {
 // Colours used by more than one template.
 const WHITE = "#FFFFFF";
 
+// Looks the edit styles start from too (edit-styles.ts: Sticker and Film), Taibanaz, 3 Dec 2026.
+/** One big, bubbly pink word at a time with a white edge, as a sticker on the video. */
+export const BUBBLE_POP_LOOK: ReelLookChanges = { font: "lilita", caps: false, color: "#FF5FA8", accent: "#FF5FA8", keyColor: "#FF5FA8", size: 1.5, stroke: "thick", strokeColor: WHITE, shadow: "hard", animation: "jelly", position: "middle" };
+/** Warm off-white serif subtitles that fade, as in an old film. */
+export const FILM_SUBTITLE_LOOK: ReelLookChanges = { font: "instrumentupright", color: "#F3EEE4", accent: "#F3EEE4", words: 5, size: 0.9, animation: "fade", stroke: "none", shadow: "soft", position: "bottom" };
+
 export const CAPTION_TEMPLATES: readonly CaptionTemplate[] = [
+  // Studio (Taibanaz, 3 Dec 2026): the quiet, finished captions Cardboard's examples have (small, no outline, a soft
+  // shadow, placed for the shot), in our own looks: handwriting, a serif word, words beside the speaker, an italic aside.
+  { id: "sunny-note", name: "Sunny Note", group: "studio", hint: "Warm yellow handwriting, a few words at a time", style: "clean", look: { font: "gochi", color: "#F4EE7A", accent: "#F4EE7A", caps: false, words: 3, size: 1.25, animation: "reveal", stroke: "none", shadow: "soft", position: "bottom" } },
+  { id: "ivory-word", name: "Ivory Word", group: "studio", hint: "One ivory serif word at a time, in capitals", style: "clean", look: { font: "instrumentupright", color: "#F3EEE4", accent: "#F3EEE4", caps: true, words: 1, size: 1.05, animation: "fade", stroke: "none", shadow: "soft", position: "middle", offset: 0.08 } },
+  { id: "side-note", name: "Side Note", group: "studio", hint: "Two words beside the speaker, the spoken one in yellow", style: "clean", look: { font: "tiktok", color: WHITE, accent: "#FFE135", caps: false, words: 2, size: 0.9, animation: "none", stroke: "none", shadow: "soft", position: "middle", shift: 0.17 } },
+  { id: "italic-aside", name: "Italic Aside", group: "studio", hint: "A white serif italic, lined up on the left", style: "clean", look: { font: "instrument", color: WHITE, accent: WHITE, caps: false, words: 4, size: 1.05, align: "left", animation: "fade", stroke: "none", shadow: "soft", position: "bottom" } },
+  { id: "soft-sans", name: "Soft Sans", group: "studio", hint: "Small white words, the spoken one brighter", style: "clean", look: { font: "tiktok", color: "#D9D9D9", accent: WHITE, caps: false, words: 3, size: 0.85, animation: "blurin", stroke: "none", shadow: "soft", position: "bottom", offset: -0.04 } },
+  { id: "stack-up", name: "Stack Up", group: "studio", hint: "Lines come in one at a time as they're said, stacking up", style: "clean", look: { font: "tiktok", color: WHITE, accent: WHITE, caps: false, words: 6, size: 0.95, animation: "stack", stroke: "none", shadow: "soft", position: "bottom" } },
+  { id: "serif-stack", name: "Serif Stack", group: "studio", hint: "Ivory serif lines stacking up, flush left", style: "clean", look: { font: "instrumentupright", color: "#F3EEE4", accent: "#F3EEE4", caps: false, words: 6, size: 1.05, align: "left", animation: "stack", stroke: "none", shadow: "soft", position: "bottom" } },
+  { id: "ivory-line", name: "Ivory Line", group: "studio", hint: "Ivory serif lines low on the frame", style: "clean", look: { font: "instrumentupright", color: "#F3EEE4", accent: "#F3EEE4", caps: false, words: 4, size: 1.0, animation: "fade", stroke: "none", shadow: "soft", position: "bottom" } },
   // Simple
   { id: "plain-line", name: "Plain Line", group: "simple", hint: "White subtitles, no fuss", style: "clean", look: { accent: WHITE, words: 4, animation: "none", stroke: "none", shadow: "soft", position: "bottom" } },
   { id: "quiet-caps", name: "Quiet Caps", group: "simple", hint: "Small white capitals that stay still", style: "clean", look: { caps: true, accent: WHITE, words: 4, size: 0.8, animation: "none", stroke: "none", shadow: "soft", position: "bottom" } },
@@ -62,6 +81,16 @@ export const CAPTION_TEMPLATES: readonly CaptionTemplate[] = [
   { id: "ice-glow", name: "Ice Glow", group: "glow", hint: "Key words glow icy blue", style: "clean", look: { layout: "lockup", keySize: 1.6, keyColor: "#BFEFF5", keyGlow: true, accent: WHITE, words: 4, animation: "blurin", stroke: "none", shadow: "none", position: "middle" } },
   { id: "ember-serif", name: "Ember Serif", group: "glow", hint: "A fat serif with warm glowing key words", style: "clean", look: { font: "abril", layout: "lockup", keySize: 1.6, color: "#F4EEE6", accent: "#F4EEE6", keyColor: "#F4AA92", keyGlow: true, words: 4, animation: "blurin", stroke: "none", shadow: "none", position: "middle" } },
   { id: "lilac-glow", name: "Lilac Glow", group: "glow", hint: "Round letters, key words glow lavender", style: "clean", look: { font: "poppins", layout: "lockup", keySize: 1.6, keyColor: "#C4ACF2", keyGlow: true, accent: WHITE, words: 4, animation: "blurin", stroke: "none", shadow: "none", position: "middle" } },
+
+  // Sticker
+  { id: "bubble-pop", name: "Bubble Pop", group: "sticker", hint: "One bubbly pink word at a time, white edge", style: "single", look: BUBBLE_POP_LOOK },
+  { id: "lime-pop", name: "Lime Pop", group: "sticker", hint: "Round lime words that pop in, white edge", style: "single", look: { font: "fredoka", caps: false, color: "#B8F43C", accent: "#B8F43C", keyColor: "#B8F43C", size: 1.5, stroke: "thick", strokeColor: WHITE, shadow: "hard", animation: "pop", position: "middle" } },
+  { id: "sky-pop", name: "Sky Pop", group: "sticker", hint: "Bouncy sky-blue comic words, white edge", style: "single", look: { font: "luckiest", caps: false, color: "#4FC3FF", accent: "#4FC3FF", keyColor: "#4FC3FF", size: 1.4, stroke: "thick", strokeColor: WHITE, shadow: "hard", animation: "bounce", position: "middle" } },
+
+  // Film
+  { id: "film-subtitle", name: "Film Subtitle", group: "film", hint: "Warm serif subtitles that fade, like an old film", style: "clean", look: FILM_SUBTITLE_LOOK },
+  { id: "archive-type", name: "Archive Type", group: "film", hint: "Typewriter subtitles, typed as they're said", style: "clean", look: { font: "courier", color: "#EDE6D6", accent: "#EDE6D6", words: 5, size: 0.85, animation: "typewriter", stroke: "none", shadow: "soft", position: "bottom" } },
+  { id: "silver-screen", name: "Silver Screen", group: "film", hint: "A classic serif that blurs in, spaced and quiet", style: "clean", look: { font: "playfair", color: "#E9E6DF", accent: "#E9E6DF", words: 4, size: 0.9, spacing: "wide", animation: "blurin", stroke: "none", shadow: "soft", position: "bottom" } },
 
   // Behind you
   { id: "lime-punch", name: "Lime Punch", group: "behind", hint: "Acid lime capitals behind you", style: "behind", look: { accent: "#A6EA14", position: "bottom", bigColors: ["#A6EA14"] }, fonts: ["pop"] },

@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { CAPTION_OFFSET, captionPlace, captionY, lineAtTime, type CaptionLine as Line, type CaptionLook, type ReelStyle } from "@launchreel/core/captions";
+import { CAPTION_OFFSET, CAPTION_SHIFT, captionPlace, captionY, lineAtTime, type CaptionLine as Line, type CaptionLook, type ReelStyle } from "@launchreel/core/captions";
 import { bigWords, bigWordText, EMOJI_SIZE, type ReelEdit, type ReelFont } from "@launchreel/core/reel";
 import { emojiShows, HOOK_END, HOOK_START } from "@launchreel/core/timeline";
 import { cn } from "@/lib/cn";
@@ -20,7 +20,7 @@ export function lineAt(lines: Line[], time: number) {
  * The editor's captions over the clean preview at `time`, as the render draws them: the hook for its first seconds,
  * the line being said with its spoken word and highlights, the emoji showing, and for "Behind you" the line's big word
  * (in front here: the editor has no cut-out). Words are clickable when `onWord` is given, and the captions can be
- * dragged up or down when `onMove` is (it gets the new offset, and `done` when the drag ends).
+ * dragged anywhere when `onMove` is (it gets the new offset and sideways shift, and `done` when the drag ends).
  */
 export function LiveCaptions({
   look,
@@ -41,7 +41,7 @@ export function LiveCaptions({
   time: number;
   onWord?: (word: number) => void;
   onHook?: () => void;
-  onMove?: (offset: number, done: boolean) => void;
+  onMove?: (place: { offset: number; shift: number }, done: boolean) => void;
   selected?: number | null;
   /** The frame's shape (sizes and places follow it, as in the render). */
   aspect?: Aspect;
@@ -59,23 +59,29 @@ export function LiveCaptions({
 
   // Dragging the captions: past a few pixels it's a drag (the click on a word is dropped), else a click.
   const frame = useRef<HTMLSpanElement>(null);
-  const drag = useRef<{ y: number; offset: number; moved: boolean } | null>(null);
+  const drag = useRef<{ x: number; y: number; offset: number; shift: number; moved: boolean } | null>(null);
   const dropClick = useRef(false);
+  // Anywhere on the frame: up and down from the position, and sideways ("Behind you" stays centred); near the
+  // middle line it snaps to it, as a guide would.
+  const sideways = options.style !== "behind";
   const offsetAt = (e: ReactPointerEvent) => {
     const height = frame.current?.clientHeight ?? 1;
+    const width = frame.current?.clientWidth ?? 1;
     const d = drag.current!;
-    return Math.max(-CAPTION_OFFSET, Math.min(CAPTION_OFFSET, Math.round((d.offset + (e.clientY - d.y) / height) * 1000) / 1000));
+    const offset = Math.max(-CAPTION_OFFSET, Math.min(CAPTION_OFFSET, Math.round((d.offset + (e.clientY - d.y) / height) * 1000) / 1000));
+    const raw = sideways ? Math.max(-CAPTION_SHIFT, Math.min(CAPTION_SHIFT, Math.round((d.shift + (e.clientX - d.x) / width) * 1000) / 1000)) : 0;
+    return { offset, shift: Math.abs(raw) < 0.02 ? 0 : raw };
   };
   const dragging = onMove
     ? {
         onPointerDown: (e: ReactPointerEvent) => {
           if (e.button !== 0) return;
-          drag.current = { y: e.clientY, offset: look.offset, moved: false };
+          drag.current = { x: e.clientX, y: e.clientY, offset: look.offset, shift: look.shift, moved: false };
         },
         onPointerMove: (e: ReactPointerEvent) => {
           const d = drag.current;
           if (!d) return;
-          if (!d.moved && Math.abs(e.clientY - d.y) < 5) return;
+          if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
           if (!d.moved)
             try {
               (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);

@@ -1,4 +1,4 @@
-import { bedLabel } from "@launchreel/core/music-beds";
+import { musicLabel } from "@launchreel/core/music-beds";
 import type { ReelEdit } from "@launchreel/core/reel";
 import type { EditorOptions } from "./reel-editor";
 
@@ -22,6 +22,7 @@ const EDIT_LABEL: Partial<Record<keyof ReelEdit, string>> = {
   trims: "Cuts",
   audio: "Audio",
   broll: "B-roll",
+  texts: "Your captions",
 };
 const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -52,7 +53,7 @@ export function describeChanges(before: Draft, after: Draft): string[] {
       out.push(`${label}: ${n} reworded`);
     } else if (k === "audio") {
       const [m0, m1] = [before.edit.audio.music, after.edit.audio.music];
-      if (differs(m0?.track, m1?.track)) out.push(m1 ? `Music: ${bedLabel(m1.track)}` : "Music off");
+      if (differs(m0?.track, m1?.track) || differs(m0?.song?.id, m1?.song?.id)) out.push(m1 ? `Music: ${musicLabel(m1)}` : "Music off");
       else if (m1 && m0 && m0.volume !== m1.volume) out.push(`Music volume: ${Math.round(m1.volume * 100)}%`);
       if (before.edit.audio.clean !== after.edit.audio.clean) out.push(`Clean audio ${after.edit.audio.clean ? "on" : "off"}`);
     } else if (Array.isArray(was) && Array.isArray(now) && was.length !== now.length) out.push(`${label}: ${was.length} → ${now.length}`);

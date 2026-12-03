@@ -5,7 +5,7 @@
 // leaks. The numbers are the render's (packages/core/src/effects.ts, picture.ts, timeline.ts).
 import { useEffect, useId, useRef, type CSSProperties } from "react";
 import { LEAK, type EffectFrame } from "@launchreel/core/effects";
-import { GRAIN, gradeMatrix, LETTERBOX, VHS, vignetteCss, type ReelPicture } from "@launchreel/core/picture";
+import { adjustBlur, GRAIN, HALATION, halationMatrix, LETTERBOX, pictureMatrix, SCANLINES, VHS, vignetteCss, type Matrix, type ReelPicture } from "@launchreel/core/picture";
 import { viewport } from "@launchreel/core/timeline";
 
 /**
@@ -27,18 +27,27 @@ export function viewTransform(zoom: number, dx: number, dy: number, aimY: number
  */
 export function useVideoFilter(picture: ReelPicture, fx: EffectFrame, width: number) {
   const id = `reel-look-${useId().replace(/[^a-zA-Z0-9-]/g, "")}`;
-  const grade = gradeMatrix(picture.filter, picture.strength);
+  const grade = pictureMatrix(picture);
+  const glow = picture.halation ? Math.round(HALATION.blur * width * 10) / 10 : 0;
   const split = Math.round(((fx.rgb + (picture.filter === "vhs" ? VHS.rgb * picture.strength : 0)) * width) * 10) / 10;
-  const blur = fx.blur * width;
+  const blur = (fx.blur + adjustBlur(picture.adjust)) * width;
   const hblur = Math.round(fx.hblur * width * 10) / 10;
   // Each step reads the one before it.
-  const graded = grade ? "graded" : "SourceGraphic";
+  const graded0 = grade ? "graded" : "SourceGraphic";
+  const graded = picture.halation ? "halo" : graded0;
   const splitOut = split > 0 ? "split" : graded;
   const svg =
-    grade || split > 0 || hblur > 0 ? (
+    grade || picture.halation || split > 0 || hblur > 0 ? (
       <svg width="0" height="0" className="absolute" aria-hidden>
         <filter id={id} colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
-          {grade && <feColorMatrix type="matrix" values={`${grade.slice(0, 3).join(" ")} 0 ${grade[3]} ${grade.slice(4, 7).join(" ")} 0 ${grade[7]} ${grade.slice(8, 11).join(" ")} 0 ${grade[11]} 0 0 0 1 0`} result="graded" />}
+          {grade && <feColorMatrix type="matrix" values={svgMatrix(grade)} result="graded" />}
+          {picture.halation && (
+            <>
+              <feColorMatrix in={graded0} type="matrix" values={svgMatrix(halationMatrix())} result="bright" />
+              <feGaussianBlur in="bright" stdDeviation={glow} result="glow" />
+              <feBlend in={graded0} in2="glow" mode="screen" result="halo" />
+            </>
+          )}
           {split > 0 && (
             <>
               <feColorMatrix in={graded} type="matrix" values="1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0" result="r" />
@@ -57,6 +66,9 @@ export function useVideoFilter(picture: ReelPicture, fx: EffectFrame, width: num
   const filter = [svg ? `url(#${id})` : "", blur >= 0.2 ? `blur(${blur.toFixed(2)}px)` : "", fx.mono ? "grayscale(1)" : "", fx.invert ? "invert(1)" : ""].filter(Boolean).join(" ");
   return { filter: filter || undefined, svg };
 }
+
+/** A colour matrix as feColorMatrix's values (alpha kept). */
+const svgMatrix = (m: Matrix) => `${m.slice(0, 3).join(" ")} 0 ${m[3]} ${m.slice(4, 7).join(" ")} 0 ${m[7]} ${m.slice(8, 11).join(" ")} 0 ${m[11]} 0 0 0 1 0`;
 
 /** Grain: random grey noise blended over the picture, redrawn every frame while `animate` (still otherwise). */
 function Grain({ opacity, animate, className }: { opacity: number; animate: boolean; className?: string }) {
@@ -95,6 +107,7 @@ export function PictureLayers({ picture, fx, animate = false }: { picture: ReelP
       {fx.white > 0 && <span className={cover} style={{ background: "#fff", opacity: fx.white }} aria-hidden />}
       {fx.black > 0 && <span className={cover} style={{ background: "#000", opacity: fx.black }} aria-hidden />}
       {picture.grain && <Grain opacity={GRAIN.opacity} animate={animate} className={cover} />}
+      {picture.scanlines && <span className={cover} style={{ backgroundImage: `repeating-linear-gradient(to bottom, rgb(0 0 0 / ${SCANLINES.alpha}) 0 ${(SCANLINES.thick * 100).toFixed(3)}%, transparent ${(SCANLINES.thick * 100).toFixed(3)}% ${(SCANLINES.every * 100).toFixed(3)}%)` }} aria-hidden />}
       {picture.vignette && <span className={cover} style={{ background: vignetteCss() }} aria-hidden />}
       {picture.letterbox && (
         <>

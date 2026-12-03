@@ -329,6 +329,92 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   others keep "Open in editor", and the results stay for the tab (sessionStorage). A clip takes about 1–2 minutes on
   her connection. yt-dlp and imageio-ffmpeg are installed for her Windows user only. Not yet: uploads, the live-site
   path (render cuts and starts a reel per clip), credits.
+- Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
+  not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
+  (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket
+  at `music/epidemic/<id>.mp3`; `audio.music = {track: "song", volume, song}`; `/api/music/*`, signed-in). The key is
+  `EPIDEMIC_API_KEY` (root .env locally; a web Worker secret later), on a Free developer account (app "hyped", made by
+  Taibanaz): 25,000 credits, no commercial licence, so internal tests only until Syed takes the Scale plan. Exports
+  with a song are refused until render mixes them (step 2, Syed). Test videos: `scripts/docker-video.ps1 <url>
+  -Song "<words>"` (scripts/epidemic-song.mjs fetches the song and its beat cues into measurements/_song and mounts
+  it as the music library) and the script now mounts `runner/skills` so tests use the current skills.
+- Motion-graphics templates, as Cardboard's range (Taibanaz, 2–3 Dec; same branch): Floating Launch (real screens
+  floating in 3D, words on the beat, logo reveal), then Browser Launch (moved from Soon to a template made from the
+  site alone), Kinetic Type, Bento Showcase and Glitch Teaser, each a template in `templates.ts` and a recipe in
+  `runner/skills/hyped-launch/recipes/`. Floating Launch was tested in Docker on Linear (84), Raycast (82) and
+  Excalidraw (82), the recipe tightened after each; the other four aren't tested yet. Other products are for internal
+  tests only (publishing needs the maker's permission). Cardboard's effects on users' photos and clips need several
+  uploads (Syed, render); AI-generated footage (Kling, Veo and the like) is Syed's call.
+- Looks like Cardboard's Effects panel (Taibanaz, 3 Dec; same branch, not in a PR): compared with Cardboard's changelog
+  (its colour sliders, hover preview on your own footage, a texture group; we're ahead on moment effects and
+  transitions). Built: 15 looks (added Bright, Moody, Retro colour, Dreamy, Old reel), eight colour sliders on top of
+  the look (`ReelPicture.adjust`: exposure, brightness, contrast, saturation, temperature, tint, fade, blur; one matrix
+  with the look, `pictureMatrix`), textures scan lines and halation beside grain, vignette, letterbox; the Looks tab's
+  tiles on a frame of the customer's clip and previewed on the video on hover (`filters-panel.tsx`); Ask AI's
+  `picture` op sets exact slider values. Render follows (`lookChain`; halation's blend in gbrap, since in YUV it turns
+  magenta), so render deploys with or before web. Still needing render work (Syed): highlights/shadows, blur with
+  keyframes, speed and reverse, background removal, "make it like this" from a reference.
+- Captions like Cardboard's (Taibanaz, 3 Dec; same branch): Hyped already has more styles (51+ templates vs their 21);
+  the gap was editing. Built: click a caption on the video and a toolbar comes to the words (`caption-toolbar.tsx`:
+  font, size, text and highlight colours, capitals, shadow, a Behind switch, Styles, for all captions, since a reel
+  has one look); the Style tab's template tiles show a frame of the customer's clip saying their own first words, and
+  a tile under the pointer previews on the video (`TemplateGallery` grab/sample/onPreview, `useStill`). Next (her
+  "ok" to all five): a Stacked style (lines build up as said), weight and line height, more Behind-you looks; these
+  need render (libass) too. Not Cardboard's names ("Beast Mode" and the like): our own looks and names.
+  Then (Taibanaz, 3 Dec, from her screenshot: "alag alag position me captions", friendlier Style tab): captions can sit
+  anywhere: `ReelLookChanges.shift` (sideways, ±CAPTION_SHIFT 0.22 of the width, the caption area narrowing to stay
+  in frame; render's `x`/`max` follow; "Behind you" stays centred) beside `offset`; drag on the video moves both ways
+  (snaps to the middle); a Position section (`caption-place.tsx`, nine places on a little frame); Ask AI's
+  caption_look takes `shift`. The Style tab now: Templates (three columns in the panel, full names, chips that wrap),
+  Position, Customise (LookEditor without its own position rows), and Base styles folded away.
+  Then, from Cardboard's recipe posters (small, no outline, a soft shadow, placed for the shot): a Studio template
+  group, first in the gallery (Sunny Note in Gochi Hand, Ivory Word, Side Note beside the speaker with `shift`,
+  Italic Aside, Soft Sans, Stack Up, Serif Stack, Ivory Line), and a "stack" caption animation (a row shows once its
+  first word is said; preview and render hide the same rows). Asked, not answered yet: Studio as the default caption
+  for new reels. Weight/line height left out: only Inter and Montserrat have weights.
+  Then (Taibanaz: "edit a caption or add multiple caption in one video"): the toolbar's Edit line types a whole spoken
+  line (its words take the new words in order, the last one any extra, left-over words hidden); and the customer's own
+  captions, as many as 40 (`ReelEdit.texts`: at, length, text on the recording's clock; `parseCaptionTexts`;
+  `withCaptionTexts` adds them as caption lines, words numbered from TEXT_WORD_BASE, and the spoken words said while
+  one shows step aside), added at the playhead from the Text tab ("Your captions", `caption-texts-panel.tsx`), typed
+  on the video, clickable there and on the timeline. Render draws them (lines from `withCaptionTexts`). Not yet: Ask
+  AI adding captions, a caption's own style or place.
+- Ask AI as an agent (Taibanaz, 3 Dec; same branch, not in a PR; PRD `docs/ASK_AI_AGENT.md`, from Syed's "Ask AI as an
+  agentic video editor", checked against the code): both models, **OpenAI by default** (`gpt-6-luna` on the Responses
+  API: Chat Completions refuses tools with reasoning on it), Claude Opus 5.5 as an option (`@anthropic-ai/sdk` in
+  core; adaptive thinking, effort medium, caching, server-side fallback). Our own tool-use loop
+  (`packages/core/src/agent-run.ts`, tools in `reel-agent.ts`: get_edit, get_transcript, find_moments, check,
+  make_changes, propose_plan, ask, finish; model calls in `agent-models.ts`) over the chat edit's own ChatOps. A plan
+  card to approve (ticks, Approve, Cancel, or type a change), "Just do small edits" (≤3 changes, no cuts or B-roll,
+  enforced in code), cuts made last and at-every-cut changes after them, `checkEdit` and up to 2 fix rounds, one Undo
+  for a run. Routes `/api/reels/[id]/agent`, `/api/local/agent`, `/api/agent/engines`; render's
+  `ReelAssistant.agentStep` (render deploys first). `ASK_AI_ENGINE` / `ASK_AI_ENGINES` on the web Worker (Claude off
+  unless listed; locally on with ANTHROPIC_API_KEY in the root .env). Evals `docs/evals/ask-ai-agent.jsonl` (40),
+  `npm run eval:agent` (prints the cost; `--yes` runs; the full Claude set, ~$13, waits for Syed's okay); 4 run on
+  OpenAI, 4 passed. Doc corrections: no tracks/parts/claude.ts/clip-library in the repo; free text layers will be
+  `textLayers` (`ReelEdit.texts` holds added captions). Phases 3-5 (look after changes, caption segments and text
+  layers, cut by seconds, crop, speed, tracks) still to build.
+- Videos from Ask AI (Taibanaz, 3 Dec: "ask ai me prompt deke video banana hai"; same branch, not in a PR): in the
+  empty editor, a request with a website or GitHub repo ("make a launch video for acme.com, floating style, vertical")
+  comes back as a card (`video` in `ProjectAnswer`, checked by `cleanVideoAsk`: link, template from TEMPLATES, size,
+  length in the template's range, the other words as notes) with Make it / Cancel and the credits; nothing starts
+  until Make it. Live: `/api/jobs` as the prompt box, then the editor. Local development on Windows:
+  `/api/local/video` runs `scripts/docker-video.ps1` (new `-Notes`, via HYPED_NOTES, and `-NoOpen`) one at a time,
+  the card shows its steps, and the video waits in the Library. No link: Ask AI asks for one (words alone aren't
+  there yet). render's `projectChat` passes `video` through, so render deploys with or before web. The first local
+  run (hyped.video, Floating Launch, vertical 20 s) took 36 minutes and $3.71 of OpenAI (review 84, passed), so the
+  card says 20–40 minutes and $1–4; a run's state is kept in `measurements/_runs/<id>.json` (memory was lost on reload).
+- Ask AI matches the video (Taibanaz, 3 Dec: "pahle meri video ko check kre fr uske hisab se match krke changes kre";
+  same branch): new ops `add_caption {at, text, length}`, `edit_caption {at, text, length, to}`, `remove_captions
+  {from, to}` on `ReelEdit.texts` (they share the captions' look and turn captions on), listed in the context; the
+  agent's MATCH THE VIDEO rules read text drawn in the frames (font kind, weight, case, colours, size, place, length)
+  and copy it with caption_look, placing added captions where they don't cover drawn text; `FONT_LOOK` tells the model
+  what each caption font looks like. Tested on the Wispr Flow video: "starting me ek aur caption lagao" gave a white
+  serif caption placed clear of the drawn line, replied in Hinglish. Then (Taibanaz, 3 Dec, from her screenshot: the
+  hook came out as the yellow hook box beside the video's serif line): on a video with drawn text, a hook or title is
+  an add_caption in the matched look, never the hook op (its yellow box can't match); the context gives the caption
+  letters' height as a share of the video's height so the size matches; never two titles at once: an added title asked
+  for "at the start" goes right after the drawn line leaves, in its place and size; a label copies the labels' look.
 - Settings additions (Taibanaz, 1 Dec, same branch): a Notifications tab (User `notifyReady`, `notifyFailed`,
   `notifyLowCredits`, `notifyNews`; render's `sendJobEmail` skips a switched-off email and adds a low-credits line at 1
   or 0 left, by the balance that paid); "Made with Hyped" consent in Profile (`showcaseOk`, `showcaseAt`, off by
