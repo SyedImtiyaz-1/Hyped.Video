@@ -224,27 +224,36 @@ export function chatMessages(context: string, message: string, history: unknown 
     {
       role: "user",
       content: seen.length
-        ? [{ type: "text", text }, ...seen.flatMap((f) => [{ type: "text" as const, text: `Frame at ${f.at.toFixed(1)}s${f.playhead ? " (the playhead)" : ""}:` }, { type: "image_url" as const, image_url: { url: f.image, detail: "low" as const } }])]
+        ? [{ type: "text", text }, ...seen.flatMap((f) => [{ type: "text" as const, text: frameLabel(f) }, { type: "image_url" as const, image_url: { url: f.image, detail: "low" as const } }])]
         : text,
     },
   ];
 }
 
 /** A frame of the video for the assistant to look at: a small JPEG (a data URL), at a second on the video as it plays. */
-export type ChatFrame = { at: number; image: string; playhead?: boolean };
+/**
+ * A picture with a request: a frame of the video (at a second as it plays; `playhead` for the one under it), or a
+ * `reference` the creator attached ("make it like this": a screenshot of a look, a caption, a thumbnail), not from the
+ * video, its `at` 0.
+ */
+export type ChatFrame = { at: number; image: string; playhead?: boolean; reference?: boolean };
+/** How a picture is introduced to the model. */
+export const frameLabel = (f: ChatFrame) => (f.reference ? "A reference picture the creator attached (not from this video; when they ask for something like it, copy what they point at: colours, fonts, placement, size, mood):" : `Frame at ${f.at.toFixed(1)}s${f.playhead ? " (the playhead)" : ""}:`);
 type ChatModelContent = string | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail: "low" } })[];
 export type ChatModelMessage = { role: "system" | "user" | "assistant"; content: ChatModelContent };
-/** At most this many frames a message, each at most this long as a data URL (about 90 KB of JPEG). */
-export const CHAT_FRAMES = { max: 9, chars: 120_000 } as const;
+/** At most this many frames a message (and references among them), each at most this long as a data URL (about 90 KB of JPEG). */
+export const CHAT_FRAMES = { max: 11, references: 2, chars: 120_000 } as const;
 
 /** The frames, checked: JPEG or PNG data URLs, not too big, at a second, in time order, CHAT_FRAMES.max at most. */
 export function cleanChatFrames(value: unknown): ChatFrame[] {
   if (!Array.isArray(value)) return [];
   return value
     .filter((f): f is ChatFrame => Boolean(f) && typeof f === "object" && typeof f.at === "number" && Number.isFinite(f.at) && f.at >= 0 && typeof f.image === "string" && f.image.length <= CHAT_FRAMES.chars && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(f.image))
-    .slice(0, CHAT_FRAMES.max)
-    .map((f) => ({ at: Math.round(f.at * 10) / 10, image: f.image, ...(f.playhead === true ? { playhead: true } : {}) }))
-    .sort((a, b) => a.at - b.at);
+    .map((f) => ({ at: f.reference === true ? 0 : Math.round(f.at * 10) / 10, image: f.image, ...(f.playhead === true && f.reference !== true ? { playhead: true } : {}), ...(f.reference === true ? { reference: true } : {}) }))
+    // The video's frames in time order, then the creator's references (two at most).
+    .sort((a, b) => Number(Boolean(a.reference)) - Number(Boolean(b.reference)) || a.at - b.at)
+    .filter((f, i, all) => !f.reference || all.slice(0, i).filter((x) => x.reference).length < CHAT_FRAMES.references)
+    .slice(-CHAT_FRAMES.max);
 }
 
 const t2 = (t: number) => `${t.toFixed(1)}s`;
@@ -289,11 +298,15 @@ export function chatContext(draft: ChatDraft, playhead: number, video?: VideoSou
     `Added captions (the creator's own text, shown not spoken; seconds as it plays): ${(edit.texts ?? []).map((x) => `"${x.text}" ${t2(clock.toCut(x.at))}-${t2(clock.toCut(x.at) + x.length)}`).join(", ") || "none"}.`,
     `Effects: ${view.effects.map((e) => `${e.effect} at ${t2(e.at)} (${e.length}s)`).join(", ") || "none"}. Sounds: ${view.sounds.map((s) => `${s.sound} at ${t2(s.at)}`).join(", ") || "none"}.`,
     `Cuts: ${edit.trims.map((t) => `${t.reason} ${t2(clock.toCut(t.start))} (${(t.end - t.start).toFixed(1)}s)`).join(", ") || "none"}.`,
+    ...(video ? [] : [`Long pauses not cut yet (what cut_pauses takes out): ${pausesLeft(edit).map((t) => `${t2(clock.toCut(t.start))} (${(t.end - t.start).toFixed(1)}s)`).join(", ") || "none, so cut_pauses changes nothing"}.`]),
     `B-roll: ${view.broll.map((b) => `"${b.query || "stock clip"}" ${t2(b.at)}-${t2(b.at + b.length)}`).join(", ") || "none"}.`,
     `Transitions: ${transitionJoints(edit).map((j) => `${j.kind}${j.dir ? ` ${j.dir}` : ""} at ${t2(j.joint)} (${j.length}s)`).join(", ") || "none"}. Places they can go: ${transitionPlaces(edit).map((p) => t2(clock.toCut(p))).join(", ") || "none (no cuts)"}.`,
     `Available: styles ${REEL_STYLES.filter((x) => !video || x !== "behind").join(", ")}; fonts ${CAPTION_FONTS.join(", ")}; ${video ? "" : `big-word fonts ${REEL_FONTS.join(", ")}; `}effects ${REEL_EFFECTS.join(", ")}; transitions ${REEL_TRANSITIONS.map((k) => (transitionDirs(k).length ? `${k} (${transitionDirs(k).join("/")})` : k)).join(", ")}; sounds ${REEL_SOUND_IDS.join(", ")}; music ${[...REEL_MUSIC_IDS, ...(video ? [ORIGINAL_MUSIC] : [])].join(", ")}; looks ${REEL_FILTERS.join(", ")}.`,
   ].join("\n");
 }
+
+/** The long pauses cut_pauses would cut now: those not inside a cut already. */
+const pausesLeft = (edit: ReelEdit) => pauseTrims(edit.words, edit.duration).filter((t) => trimAt(edit.trims, (t.start + t.end) / 2) < 0);
 
 type RawOp = Partial<Record<string, unknown>> & { op?: unknown };
 /** A transition's way, when its kind has that one (else its default, or none for kinds without one). */

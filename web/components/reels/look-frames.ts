@@ -74,7 +74,7 @@ export function useLookFrames(src: string | undefined) {
  * The frames for one request, on the video's clock as it plays: up to `max` of those not cut out, spread evenly, and
  * the playhead's (when it could be read), marked.
  */
-export function framesForAsk(made: readonly SeenFrame[], clock: { toCut: (t: number) => number }, trims: readonly Trim[], playhead: { at: number; image: string | null }, max = CHAT_FRAMES.max - 1): ChatFrame[] {
+export function framesForAsk(made: readonly SeenFrame[], clock: { toCut: (t: number) => number }, trims: readonly Trim[], playhead: { at: number; image: string | null }, max = CHAT_FRAMES.max - CHAT_FRAMES.references - 1): ChatFrame[] {
   const kept = made.filter((f) => trimAt(trims, f.at) < 0).map((f) => ({ at: clock.toCut(f.at), image: f.image }));
   const step = kept.length / Math.min(max, kept.length);
   const picked = kept.length <= max ? kept : Array.from({ length: max }, (_, i) => kept[Math.floor(i * step + step / 2)]!);

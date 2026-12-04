@@ -177,7 +177,7 @@ const split = (frames: number) => [Math.floor(frames / 2) / REEL_FPS, (frames - 
  * upload. Shortened to fit, on whole frames; dropped when there's no joint there any more (its trim was put back), when
  * it can't run for TRANSITION_LENGTH.min, or when it would overlap the one before.
  */
-export function transitionJoints(edit: { duration: number; trims: readonly Trim[]; cuts: readonly number[]; transitions?: readonly PlacedTransition[] }): TransitionJoint[] {
+export function transitionJoints(edit: { duration: number; trims: readonly Trim[]; cuts: readonly number[]; splits?: readonly number[]; transitions?: readonly PlacedTransition[] }): TransitionJoint[] {
   const placed = edit.transitions ?? [];
   if (!placed.length) return [];
   const clock = cutClock(edit.duration, edit.trims);
@@ -199,8 +199,8 @@ export function transitionJoints(edit: { duration: number; trims: readonly Trim[
       const gap = framesIn(end - start + 1e-6) / REEL_FPS;
       const j = round(clock.toCut(end));
       joint = { at: t.at, joint: j, start: round(j - pre), length: round(frames / REEL_FPS), kind: t.kind, ...(t.dir ? { dir: t.dir } : {}), xfade: xfadeName(t.kind, t.dir), out: [round(start - pre), round(start + Math.min(post, gap))], in: [round(end - Math.min(pre, gap)), round(end + post)], hold: post > gap + 1e-6 || pre > gap + 1e-6 };
-    } else if (edit.cuts.some((c) => near(c, t.at)) && clock.isKept(t.at)) {
-      // A cut inside the video: no picture past it, so each side holds its edge frame.
+    } else if ([...edit.cuts, ...(edit.splits ?? [])].some((c) => near(c, t.at)) && clock.isKept(t.at)) {
+      // A cut (or a split the creator made) inside the video: no picture past it, so each side holds its edge frame.
       const seg = segmentOf(t.at);
       if (!seg) continue;
       const frames = Math.min(Math.round(t.length * REEL_FPS), 2 * Math.min(framesIn(t.at - seg[0]), framesIn(seg[1] - t.at)));
@@ -225,11 +225,11 @@ export function transitionEffects(joints: readonly TransitionJoint[]): PlacedEff
 }
 
 /** The places a transition can go, on the upload's clock: every jump cut (a trim's end) and every cut not cut out. */
-export function transitionPlaces(edit: { duration: number; trims: readonly Trim[]; cuts: readonly number[] }): number[] {
+export function transitionPlaces(edit: { duration: number; trims: readonly Trim[]; cuts: readonly number[]; splits?: readonly number[] }): number[] {
   const clock = cutClock(edit.duration, edit.trims);
   const ends = edit.trims.map((t) => t.end).filter((e) => e > 0 && e < edit.duration);
-  const cuts = edit.cuts.filter((c) => clock.isKept(c) && !ends.some((e) => near(e, c)));
-  return [...ends, ...cuts].map((t) => round(toFrame(t))).sort((a, b) => a - b);
+  const cuts = [...edit.cuts, ...(edit.splits ?? [])].filter((c) => clock.isKept(c) && !ends.some((e) => near(e, c)));
+  return [...new Set([...ends, ...cuts].map((t) => round(toFrame(t))))].sort((a, b) => a - b);
 }
 
 /**

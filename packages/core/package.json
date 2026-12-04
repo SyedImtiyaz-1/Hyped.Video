@@ -42,6 +42,7 @@
     "./edit-styles": "./src/edit-styles.ts",
     "./reel-chat": "./src/reel-chat.ts",
     "./reel-agent": "./src/reel-agent.ts",
+    "./chat-lang": "./src/chat-lang.ts",
     "./agent-models": "./src/agent-models.ts",
     "./agent-run": "./src/agent-run.ts",
     "./clipper": "./src/clipper.ts",

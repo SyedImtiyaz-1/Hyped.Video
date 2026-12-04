@@ -1,4 +1,5 @@
 "use client";
+import { EyeDropperButton } from "./eye-dropper";
 import { ChevronDown, ChevronUp, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
 import { CAPTION_FONTS, CAPTION_OFFSET, CAPTION_STROKES, LOCKUP_KEY, resolveLook, type CaptionAnimation, type CaptionFont, type CaptionLook, type CaptionPosition, type ReelLookChanges, type ReelStyle } from "@launchreel/core/captions";
@@ -116,6 +117,7 @@ function Swatches({ label, value, options, onChange }: { label: string; value: s
         <input type="color" value={value} onChange={(e) => onChange(e.target.value.toUpperCase())} className="absolute inset-0 size-full cursor-pointer opacity-0" aria-label={`${label}: any colour`} />
         {!custom && <span className="flex size-full items-center justify-center text-[13px] leading-none text-gray-900">+</span>}
       </label>
+      <EyeDropperButton label={label} onPick={onChange} />
     </div>
   );
 }

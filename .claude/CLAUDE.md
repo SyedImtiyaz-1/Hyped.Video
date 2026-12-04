@@ -425,6 +425,55 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
 - PR #29 (3 Dec, `launch/editor-ask-ai` → `main`; Taibanaz asked for it): everything from `launch/epidemic-music` (music
   library, motion-graphics templates, looks, captions, Ask AI as an agent, video from a prompt, matched captions) in
   one commit, since the parts share files. Render deploys before web; no schema change.
+- Ask AI like Cardboard's chat (Taibanaz, 4 Dec: "jo bhi likhugi ya bolugi wo pura exact kaam kare"). This and the
+  editor work below are PR #30 (`launch/editor-cardboard` → `main`, 4 Dec), built on PR #29: #29 merges first. Compared with Cardboard's
+  changelog: it checks its own work, lets you stop and queue, rewind to checkpoints, attach a reference, find media
+  from links and make footage. Built: **self-check** (core: after any changes, small or an approved plan, the agent gets
+  the request and the reel as it is now, splits the request into its parts, fixes what didn't land with make_changes
+  (small fixes only after a small edit) and calls the new `report` tool: each part done or not with a note, shown as
+  "Checked against your request" ✓/✗ in Worked for; `agentReview`, `check()` in agent-run.ts); the reply's language
+  decided in code (`chatLang`, moved to `packages/core/src/chat-lang.ts`, quoted on-video words left out), since
+  "exposure +20" got Hinglish; **Stop** (the send button while it works; the answer is dropped, nothing changes) and a
+  **queue** (messages sent meanwhile wait over the box, removable, sent in order); **checkpoints** ("Restore to here"
+  on your message puts the video back as it was then, one undo step); the **mic** (local development: whisper-1 via
+  `/api/local/dictate`; live: the browser's own speech recognition until render has a route, Syed); **reference
+  pictures** (attach, paste or drop up to 2; `ChatFrame.reference`, `frameLabel`, CHAT_FRAMES max 11; the agent copies
+  what they point at). Tested on OpenAI: 15 eval requests passed (one honest ✗: "keep only 6 s" ends at 7.0 s on a word
+  boundary) and a pink condensed-capitals reference gave Anton, #FF2F91, top, outline. Still Syed's (render): media
+  from a link or YouTube, several clips, voiceover, generated footage, reframe, speed. Render deploys before web.
+  Tested end to end in headless Chrome (Taibanaz, 4 Dec: "pahle khud test krna"), 12 requests on the sample clip; then
+  fixed: a small edit took 35–67 s (now 7–12 s: a small make_changes ends the planning turn, and the check is its own
+  `review` phase, effort low, with no get_edit, as the reel comes with it; render's agentStep takes `review`); steps
+  in English under Hinglish/Hindi (`traceLine` in `chat-lang.ts`); Restore to a message sent before the captions came
+  in took them away (the transcript is kept); the check said it couldn't see the reference (it now gets the pictures);
+  "cut the pauses" on a clip with none planned whooshes anyway (the context lists the long pauses left, "none" says
+  so); an undo alone is no longer "checked" into a second change; replies in plain words, no colour codes.
+- The editor like Cardboard's, "sab kuch" (Taibanaz, 4 Dec; in PR #30): compared with Cardboard's 52
+  changelog entries (to 23 Nov 2026). Built, web only: Shift/⌘-click picks more timeline pieces; Delete removes them
+  all as one undo step; ⌘C / ⌘X / ⌘V (at the playhead) / ⌘D (right after) for B-roll, effects (with their sound) and
+  sounds; Alt-drag drags a copy; moved edges snap to other pieces' edges and caption lines as well as the playhead, and
+  S turns snapping off; T puts a Mix transition on the cut nearest the playhead (or opens the one there); ⌘F finds
+  what was said (`transcript-search.tsx`: phrase search, Enter for the next, cut words marked); Ask AI on a selected
+  stretch; the Video track's waveform and sound while scrubbing the ruler (decoded at 11 kHz in the browser, files up
+  to 250 MB); an eyedropper by the caption and look colours (`eye-dropper.tsx`, Chrome/Edge). The shortcuts dialog
+  lists them. Then (Taibanaz, from her screenshot, 4 Dec): a skimmer (the pointer over the timeline shows that moment
+  in the preview with a white line and its time, the playhead staying put until a click; paused only), the playhead
+  taken and dragged with a hand cursor, and the Video track's start and end edges dragged in to trim from either end
+  (a cut from 0 or to the end). Then, from Cardboard's own help (learn.usecardboard.com: "the split happens at the
+  hover line", B, "Split at playhead", clip right-click, drag a clip's edge): **splits** (`ReelEdit.splits`,
+  `parseSplits`; a split changes nothing by itself and is a transition place like a cut, so render deploys first) make
+  the Video track clips (`videoClips`): click picks one, Delete cuts it out (ripple), every clip's edges drag in or back
+  out; B splits at the pointer's line or the playhead, ✂ rides the pointer's line, a Split button in the header; the
+  ruler's drag marks a stretch (the playhead is dragged by its handle); right-click anywhere on the timeline gives what
+  can be done there (split, delete or ask about the clip, duplicate/copy/delete a piece, paste, add a caption, effect,
+  sound, B-roll or transition here, Ask AI about this moment); Shift+S cuts the pauses, ⌘←/→ the start or end. A
+  click on the picture picks the clip on screen (lime outline) with a toolbar over it (Split here, Add caption, Effects,
+  Looks, Transitions, B-roll, Sound, Ask AI, Delete clip); a double-click or Space plays. Tested in headless Chrome
+  (playwright-core in the scratchpad, the system Chrome): split, delete (ripple), the menu, the screen toolbar; it found
+  a skim frame after a click putting the playhead back (fixed). The
+  rest needs edit model v2 and render: several clips on tracks, text layers with their own style,
+  layouts and picture-in-picture, speed and reverse, crop and reframe, keyframes, background removal, voiceover and
+  voice cloning, clean audio, generated footage, 4K/60/MOV, share links with comments, XML export.
 
 ## Local development
 - macOS: `npm run dev:all` (database, render Worker on 8787, site on 3001). See `LOCAL_TESTING.md`.
