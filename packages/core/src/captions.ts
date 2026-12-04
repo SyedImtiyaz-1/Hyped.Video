@@ -81,6 +81,8 @@ export function captionPlace(width: number, height: number, position: CaptionPos
 
 /** How far a customer may move captions from their position, as a share of the height, each way. */
 export const CAPTION_OFFSET = 0.3;
+/** How far captions may move sideways from the middle, as a share of the width, each way (Taibanaz, 3 Dec 2026). */
+export const CAPTION_SHIFT = 0.22;
 
 /** Where a look's captions sit: its position, moved by the customer's offset, kept off the frame's edges. */
 export function captionY(width: number, height: number, look: Pick<CaptionLook, "position" | "offset">): number {
@@ -88,10 +90,11 @@ export function captionY(width: number, height: number, look: Pick<CaptionLook, 
 }
 
 /** How wide a caption line may be, as a share of the video's width (the apps' side buttons stay clear on 9:16). */
-export function captionWidth(width: number, height: number, bar = false): number {
+export function captionWidth(width: number, height: number, bar = false, shift = 0): number {
   const tall = height / width;
   const side = tall >= 1.6 ? 0.11 : tall >= 1.15 ? 0.08 : tall >= 0.9 ? 0.07 : 0.06;
-  return (1 - 2 * side) * (bar ? 0.86 : 0.94);
+  // Moved sideways, the lines narrow so they stay as far from the nearer edge as they'd be in the middle.
+  return Math.min((1 - 2 * side) * (bar ? 0.86 : 0.94), 1 - 2 * side - 2 * Math.abs(shift));
 }
 /**
  * How words come in. Line by line: "fade", or "none". Word by word, as each is said: "pop" (the spoken word swells and
@@ -106,6 +109,7 @@ export type CaptionAnimation =
   | "rise"
   | "typewriter"
   | "reveal"
+  | "stack"
   | "fade"
   | "none"
   | "jelly"
@@ -118,7 +122,7 @@ export type CaptionAnimation =
   | "flicker"
   | "slideup"
   | "slidedown";
-export const CAPTION_ANIMATIONS: readonly CaptionAnimation[] = ["pop", "bounce", "stomp", "rise", "jelly", "stretch", "heartbeat", "flash", "wave", "typewriter", "reveal", "blurin", "drop", "flicker", "fade", "slideup", "slidedown", "none"];
+export const CAPTION_ANIMATIONS: readonly CaptionAnimation[] = ["pop", "bounce", "stomp", "rise", "jelly", "stretch", "heartbeat", "flash", "wave", "typewriter", "reveal", "blurin", "drop", "flicker", "stack", "fade", "slideup", "slidedown", "none"];
 /** The animations that change the spoken word's size (none of them on a marker band, which doesn't grow with the word). */
 export const SCALING_ANIMATIONS: readonly CaptionAnimation[] = ["pop", "bounce", "stomp", "rise", "jelly", "stretch", "heartbeat", "flash", "wave", "drop"];
 /** The animations that keep words off screen until they're said. */
@@ -171,6 +175,8 @@ export type CaptionLook = {
   position: CaptionPosition;
   /** Moved up (negative) or down from the position, as a share of the height (CAPTION_OFFSET at most). */
   offset: number;
+  /** Moved left (negative) or right from the middle, as a share of the width (CAPTION_SHIFT at most; "Behind you" stays centred). */
+  shift: number;
   /** Words on screen at once, at most; 1 shows one word at a time. */
   words: number;
   animation: CaptionAnimation;
@@ -338,7 +344,7 @@ const GREEN = "#3BF26B";
 const LIME = "#C6FF3D";
 
 // The five original styles keep their look exactly; the rest are new. Words per line: 4 for big type, 6 for sentences.
-const base = { font: "inter", animation: "pop", stroke: "hard", fill: "solid", background: "none", backgroundColor: "#000000", glow: false, hardShadow: false, offset: 0, keyScale: 1, layout: "line", align: "center", keyGlow: false, ghost: false, tracking: 0 } as const;
+const base = { font: "inter", animation: "pop", stroke: "hard", fill: "solid", background: "none", backgroundColor: "#000000", glow: false, hardShadow: false, offset: 0, shift: 0, keyScale: 1, layout: "line", align: "center", keyGlow: false, ghost: false, tracking: 0 } as const;
 export const CAPTION_STYLES: Record<ReelStyle, CaptionLook> = {
   bold: { ...base, weight: "black", casing: "upper", size: 0.066, color: WHITE, accent: YELLOW, keyword: GREEN, position: "middle", words: 4 },
   behind: { ...base, weight: "extrabold", casing: "as-said", size: 0.05, color: WHITE, accent: WHITE, keyword: WHITE, position: "middle", words: 4, stroke: "soft", animation: "fade" },
@@ -423,6 +429,51 @@ export const CAPTION_LEAD = 0.1;
 export type CaptionWord = Word & { i: number };
 export type CaptionLine = GroupOf<CaptionWord>;
 
+/**
+ * Captions the customer added (Taibanaz, 3 Dec 2026): their own words, not spoken, from `at` for `length` seconds, drawn
+ * in the reel's caption look. While one shows, a spoken line it overlaps steps aside (they'd sit in the same place).
+ */
+export type CaptionText = { at: number; length: number; text: string };
+export const CAPTION_TEXT = { max: 40, chars: 60, min: 0.5, maxLength: 10, length: 2 } as const;
+/** An added caption's words are numbered from here (n × 1000 + k past it), so they never meet a spoken word's number. */
+export const TEXT_WORD_BASE = 1_000_000;
+export const isTextWord = (i: number) => i >= TEXT_WORD_BASE;
+/** Which added caption a word number belongs to. */
+export const textOfWord = (i: number) => Math.floor((i - TEXT_WORD_BASE) / 1000);
+
+/** Added captions as caption lines: their words come in one after another over the first moments, as if said. */
+export function textLines(texts: readonly CaptionText[]): CaptionLine[] {
+  return texts.flatMap((t, n) => {
+    const parts = t.text.split(" ").filter(Boolean);
+    if (!parts.length) return [];
+    const end = round(t.at + t.length);
+    const step = Math.min(0.15, (0.5 * t.length) / parts.length);
+    const words = parts.map((text, k) => ({ text, i: TEXT_WORD_BASE + n * 1000 + k, start: round(t.at + k * step), end: k === parts.length - 1 ? end : round(t.at + (k + 1) * step) }));
+    return [{ start: round(t.at), end, text: parts.join(" "), words }];
+  });
+}
+
+/**
+ * The spoken lines with the added captions among them, in time order. While an added caption shows, the spoken words
+ * said then step aside: a spoken line it overlaps keeps the words said before it (ending as it starts) and those said
+ * after it (starting as it ends), as lines of their own.
+ */
+export function withCaptionTexts(lines: CaptionLine[], texts: readonly CaptionText[] | undefined): CaptionLine[] {
+  if (!texts?.length) return lines;
+  const extra = textLines(texts);
+  let kept = lines;
+  for (const e of extra) {
+    kept = kept.flatMap((l) => {
+      if (!(l.start < e.end && l.end > e.start)) return [l];
+      const before = l.words.filter((w) => w.start < e.start);
+      const after = l.words.filter((w) => w.start >= e.end);
+      const part = (words: CaptionWord[], start: number, end: number): CaptionLine[] => (words.length && end - start >= 0.1 ? [{ start: round(start), end: round(end), text: words.map((w) => w.text).join(" "), words }] : []);
+      return [...part(before, l.start, Math.min(l.end, e.start)), ...part(after, Math.max(l.start, e.end, after[0]?.start ?? 0), l.end)];
+    });
+  }
+  return [...kept, ...extra].sort((a, b) => a.start - b.start);
+}
+
 /** The customer's changes to how words become lines: words left out of the captions, and words that start a line. */
 export type LineEdits = { hidden?: readonly number[]; breaks?: readonly number[] };
 
@@ -466,6 +517,8 @@ export type ReelLookChanges = {
   position?: CaptionPosition;
   /** Moved from the position: a share of the height, CAPTION_OFFSET at most either way. */
   offset?: number;
+  /** Moved sideways from the middle: a share of the width, CAPTION_SHIFT at most either way. */
+  shift?: number;
   words?: number;
   caps?: boolean;
   animation?: CaptionAnimation;
@@ -536,6 +589,7 @@ export function resolveLook(style: ReelStyle, changes: ReelLookChanges = {}): Ca
   if (changes.size) look.size *= changes.size;
   if (changes.position) look.position = changes.position;
   if (changes.offset) look.offset = changes.offset;
+  if (changes.shift && style !== "behind") look.shift = changes.shift;
   if (changes.words) look.words = changes.words;
   if (changes.caps !== undefined) look.casing = changes.caps ? "upper" : look.casing === "upper" ? "as-said" : look.casing;
   if (changes.animation) look.animation = changes.animation;
@@ -585,6 +639,7 @@ export function parseLookChanges(value: unknown): ReelLookChanges {
   if (typeof v.size === "number" && v.size >= CAPTION_SIZE.min && v.size <= CAPTION_SIZE.max) out.size = Math.round(v.size * 100) / 100;
   if (CAPTION_POSITIONS.includes(v.position as CaptionPosition)) out.position = v.position as CaptionPosition;
   if (typeof v.offset === "number" && Math.abs(v.offset) <= CAPTION_OFFSET && v.offset !== 0) out.offset = Math.round(v.offset * 1000) / 1000;
+  if (typeof v.shift === "number" && Math.abs(v.shift) <= CAPTION_SHIFT && v.shift !== 0) out.shift = Math.round(v.shift * 1000) / 1000;
   if (Number.isInteger(v.words) && (v.words as number) >= CAPTION_WORDS.min && (v.words as number) <= CAPTION_WORDS.max) out.words = v.words as number;
   if (typeof v.caps === "boolean") out.caps = v.caps;
   if (CAPTION_ANIMATIONS.includes(v.animation as CaptionAnimation)) out.animation = v.animation as CaptionAnimation;

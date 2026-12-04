@@ -61,6 +61,8 @@ const REEL_FRAMING: Record<ReelEditStyle, { zoom: number; origin: string }> = {
   podcast: { zoom: 1.5, origin: "42% 58%" },
   hype: { zoom: 1.22, origin: "58% 48%" },
   cinematic: { zoom: 1, origin: "50% 50%" },
+  film: { zoom: 1.08, origin: "50% 45%" },
+  sticker: { zoom: 1.25, origin: "50% 40%" },
 };
 
 /**

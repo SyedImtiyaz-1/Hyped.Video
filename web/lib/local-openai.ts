@@ -7,12 +7,21 @@ import { resolve } from "node:path";
  * holds it.
  */
 export function openaiKey(): string | undefined {
-  if (process.env.OPENAI_API_KEY) return process.env.OPENAI_API_KEY;
+  return localKey("OPENAI_API_KEY");
+}
+
+/** Local development's Anthropic key, for Ask AI's agent on Claude (the same way: the process's, or the root .env's). */
+export function anthropicKey(): string | undefined {
+  return localKey("ANTHROPIC_API_KEY");
+}
+
+function localKey(name: string): string | undefined {
+  if (process.env[name]) return process.env[name];
   try {
     const line = readFileSync(resolve(process.cwd(), "..", ".env"), "utf8")
       .split(/\r?\n/)
-      .find((l) => l.startsWith("OPENAI_API_KEY="));
-    return line?.slice("OPENAI_API_KEY=".length).trim().replace(/^["']|["']$/g, "") || undefined;
+      .find((l) => l.startsWith(`${name}=`));
+    return line?.slice(name.length + 1).trim().replace(/^["']|["']$/g, "") || undefined;
   } catch {
     return undefined;
   }

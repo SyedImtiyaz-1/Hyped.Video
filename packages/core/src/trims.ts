@@ -177,6 +177,11 @@ export function onCutTimeline(edit: ReelEdit): ReelEdit {
       return out;
     }, []),
     trims: [],
+    // Every added caption, in order (the editor finds them by their place in the list); one in a cut stretch shows at its joint.
+    texts: (edit.texts ?? []).map((t) => {
+      const at = clock.toCut(t.at);
+      return { ...t, at, length: Math.max(0.3, Math.min(t.length, clock.duration - at)) };
+    }),
   };
 }
 

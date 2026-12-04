@@ -6,7 +6,7 @@ import { effectsAt } from "@launchreel/core/effects";
 import { parsePicture, type ReelPicture } from "@launchreel/core/picture";
 import { bigWordText, type ReelFont } from "@launchreel/core/reel";
 import { cn } from "@/lib/cn";
-import { CaptionPreview } from "./caption-preview";
+import { CaptionPreview, type CaptionSample } from "./caption-preview";
 import { BIG_SAMPLE_WORD, bigWordLook } from "./font-picker";
 import { REEL_STYLE_INFO } from "./labels";
 import { PictureLayers, useVideoFilter } from "./picture-layers";
@@ -29,7 +29,9 @@ export function useTick(ms = 450) {
  * draws its big word on the frame and a cut-out of the speaker back over it, the way the render does. With `picture`,
  * the frame takes that grade and its overlays (an edit style's look), drawn by the editor's own filter code.
  */
-export function StyleFrame({ style, changes, fonts = ["classic"], tick, className, picture }: { style: ReelStyle; changes?: ReelLookChanges; fonts?: ReelFont[]; tick: number; className?: string; picture?: Partial<ReelPicture> }) {
+export function StyleFrame({ style, changes, fonts = ["classic"], tick, className, picture, still, sample }: { style: ReelStyle; changes?: ReelLookChanges; fonts?: ReelFont[]; tick: number; className?: string; picture?: Partial<ReelPicture>; still?: string | null; sample?: CaptionSample | null }) {
+  // A frame of the customer's clip, when there is one ("Behind you" keeps the sample: it needs the speaker cut out).
+  const own = still && style !== "behind" ? still : null;
   // "Behind you"'s big word takes a turn every fourth tick, as the render's words do: the next font and colour (the
   // customer's colours and casing, when they chose them).
   const turn = Math.floor(tick / 4);
@@ -40,7 +42,7 @@ export function StyleFrame({ style, changes, fonts = ["classic"], tick, classNam
     <span className={cn("relative block aspect-[9/16] w-full overflow-hidden bg-[#1a1d24] [container-type:inline-size]", className)}>
       {svg}
       {/* eslint-disable-next-line @next/next/no-img-element -- a small static still, the same in every card */}
-      <img src="/reels/sample-frame.jpg" alt="" className="absolute inset-0 size-full object-cover" style={{ filter }} loading="lazy" decoding="async" />
+      <img src={own ?? "/reels/sample-frame.jpg"} alt="" className="absolute inset-0 size-full object-cover" style={{ filter }} loading="lazy" decoding="async" />
       {picture && <PictureLayers picture={look} fx={STILL} />}
       {style === "behind" && (
         <>
@@ -51,7 +53,7 @@ export function StyleFrame({ style, changes, fonts = ["classic"], tick, classNam
           <img src="/reels/sample-person.webp" alt="" className="absolute inset-0 size-full object-cover" loading="lazy" decoding="async" />
         </>
       )}
-      <CaptionPreview look={resolveLook(style, changes)} style={style} tick={tick} />
+      <CaptionPreview look={resolveLook(style, changes)} style={style} tick={tick} sample={sample} />
     </span>
   );
 }

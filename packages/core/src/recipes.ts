@@ -94,39 +94,8 @@ function fromTemplate(t: Template): Recipe {
 }
 
 // Next from Syed's first 10 (docs/RECIPES.md, Wave 1), shown as Soon: no Remix until their inputs and styles ship.
+// (Browser Launch became a template on 3 Dec 2026, made from the site alone: see templates.ts.)
 const SOON: Recipe[] = [
-  {
-    id: "browser-launch",
-    name: "Browser Launch",
-    pitch: "A web address typed with a typo, fixed, then your brand's reveal",
-    category: "launch",
-    kind: "video",
-    tier: "standard",
-    format: "landscape",
-    formats: ["landscape", "square"],
-    durationSec: 15,
-    durations: [15, 20],
-    platforms: ["X", "Product Hunt", "LinkedIn"],
-    inputs: [
-      { id: "brand", type: "text", label: "Brand name", max: 40 },
-      { id: "address", type: "text", label: "Web address", placeholder: "acme.com", max: 80 },
-      { id: "tagline", type: "text", label: "Tagline, in two or three beats", placeholder: "Fast. Private. Yours.", max: 120 },
-    ],
-    status: "soon",
-    video: {
-      videoType: "launch",
-      tone: "polished",
-      music: "upbeat",
-      voice: null,
-      beats: [
-        { from: 0, to: 4, label: "Typing", text: "A browser's address bar: the web address is typed out, with one small typo." },
-        { from: 4, to: 7, label: "Fix", text: "The typo is fixed and the page starts to load." },
-        { from: 7, to: 12, label: "Reveal", text: "The brand reveal, then the tagline, one beat at a time." },
-        { from: 12, to: 15, label: "Go", text: "The web address, big, as the call to action." },
-      ],
-      rules: ["Draw every scene (the browser, the typing, the reveal) in the brand's own colours and fonts; no screenshots."],
-    },
-  },
   {
     id: "serif-story",
     name: "Serif Story",
@@ -152,7 +121,7 @@ export const RECIPES: readonly Recipe[] = [...TEMPLATES.map(fromTemplate), ...SO
 export const LIVE_RECIPES: readonly Recipe[] = RECIPES.filter((r) => r.status === "live");
 
 // Where each edit style sits in the dashboard's gallery, among the product videos' categories.
-const REEL_CATEGORY: Record<ReelEditStyle, RecipeCategory> = { creator: "talking-head", clean: "talking-head", behind: "talking-head", podcast: "clipping", hype: "vlog", cinematic: "vlog" };
+const REEL_CATEGORY: Record<ReelEditStyle, RecipeCategory> = { creator: "talking-head", clean: "talking-head", behind: "talking-head", podcast: "clipping", hype: "vlog", cinematic: "vlog", film: "vlog", sticker: "talking-head" };
 
 /**
  * The reel edit styles as recipes, for the dashboard only: each makes a reel from the customer's own clip in that style

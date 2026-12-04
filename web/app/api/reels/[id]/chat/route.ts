@@ -1,40 +1,13 @@
 import { NextResponse } from "next/server";
-import { BROLL_LENGTH, chatContext, cleanChatFrames, cleanChatHistory, longestShot, needsFootage, parseChatOps, parseClip, parseReel, parseReelEdit, reelEditable, sameClip, type BrollClip, type ChatOp, type ReelEdit } from "@launchreel/core";
+import { chatContext, cleanChatFrames, cleanChatHistory, needsFootage, parseChatOps, parseReel, parseReelEdit, reelEditable } from "@launchreel/core";
 import { ChatBody as Body, withSelection } from "@/lib/chat-body";
 import { chatAllowed as allowed } from "@/lib/chat-limit";
 import { getDb } from "@/lib/db";
 import { demoJobs, isDemo } from "@/lib/demo";
-import { askAssistant, searchStock } from "@/lib/reel-assistant";
+import { withFootage } from "@/lib/chat-footage";
+import { askAssistant } from "@/lib/reel-assistant";
 import { readEdit } from "@/lib/reel-edits";
 import { requireUser } from "@/lib/user";
-
-/**
- * B-roll the assistant asked for, found: a stock search for each (four at most a message), and its first clip that's
- * long enough and not in the reel yet attached to the change. A change whose search finds nothing is dropped, and said.
- */
-async function withFootage(ops: ChatOp[], edit: ReelEdit): Promise<{ ops: ChatOp[]; missing: string[] }> {
-  const used: BrollClip[] = edit.broll.map((s) => s.clip);
-  const portrait = edit.height > edit.width;
-  const out: ChatOp[] = [];
-  const missing: string[] = [];
-  let searches = 0;
-  for (const op of ops) {
-    if (!needsFootage(op)) {
-      out.push(op);
-      continue;
-    }
-    const answer = searches++ < 4 ? await searchStock(op.query, portrait).catch(() => null) : null;
-    const need = op.op === "add_broll" ? (op.length ?? BROLL_LENGTH.default) : BROLL_LENGTH.min;
-    const clip = (answer?.clips ?? []).map((c) => parseClip(c)).find((c): c is BrollClip => c !== null && longestShot(c) >= need && !used.some((u) => sameClip(u, c)));
-    if (!clip) {
-      missing.push(op.query);
-      continue;
-    }
-    used.push(clip);
-    out.push({ ...op, clip });
-  }
-  return { ops: out, missing };
-}
 
 /**
  * A chat edit: the customer's message and their current draft to the assistant (the render Worker's ReelAssistant),

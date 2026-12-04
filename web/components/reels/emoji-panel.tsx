@@ -1,7 +1,7 @@
 "use client";
 import { Plus, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
-import type { CaptionLine } from "@launchreel/core/captions";
+import { isTextWord, type CaptionLine } from "@launchreel/core/captions";
 import type { EmojiPlace, EmojiSize, EmojiStyle, ReelEdit } from "@launchreel/core/reel";
 import { Popover } from "@/components/ui/popover";
 import { cn } from "@/lib/cn";
@@ -43,7 +43,9 @@ export function EmojiPanel({ edit, lines, time, on, behind, actions, noun = "ree
   const [open, setOpen] = useState<number | null>(null);
   const anchor = useRef<HTMLElement | null>(null);
   // The word being said at the playhead (or the next one), for "Add".
-  const here = lines.flatMap((l) => l.words).find((w, k, all) => w.start <= time && (all[k + 1]?.start ?? Infinity) > time) ?? lines.flatMap((l) => l.words).find((w) => w.start >= time);
+  // Spoken words only (an added caption's words aren't in the transcript).
+  const spoken = lines.flatMap((l) => l.words).filter((w) => !isTextWord(w.i));
+  const here = spoken.find((w, k, all) => w.start <= time && (all[k + 1]?.start ?? Infinity) > time) ?? spoken.find((w) => w.start >= time);
   const emojis = [...edit.emojis].sort((a, b) => edit.words[a.word].start - edit.words[b.word].start);
   return (
     <div className="space-y-4">

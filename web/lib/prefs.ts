@@ -1,14 +1,16 @@
+import type { AgentEngine } from "@launchreel/core/reel-agent";
 import type { VoiceId } from "@launchreel/core/voices";
 
 /**
  * The customer's preferences (Settings → Preferences), kept in this browser: the voiceover a new video starts with
- * (null: none), and whether pieces dragged on the timeline snap to the playhead. Read after the page is in (an effect),
+ * (null: none), whether pieces dragged on the timeline snap to the playhead, and Ask AI's model (null: the site's
+ * default, OpenAI) and whether it makes small edits without a plan. Read after the page is in (an effect),
  * never while it renders on the server.
  */
-export type Prefs = { voice: VoiceId | null; snap: boolean };
+export type Prefs = { voice: VoiceId | null; snap: boolean; askEngine: AgentEngine | null; smallEdits: boolean };
 
 const KEY = "hyped:prefs";
-const DEFAULTS: Prefs = { voice: null, snap: true };
+const DEFAULTS: Prefs = { voice: null, snap: true, askEngine: null, smallEdits: true };
 
 export function readPrefs(): Prefs {
   try {

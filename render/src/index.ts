@@ -15,6 +15,8 @@ import { getSandbox, Sandbox } from "@cloudflare/sandbox";
 import { WorkerEntrypoint, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { sendFailureAlert, sendJobEmail } from "./email";
+import { agentTurn, cleanAgentMessages, type AgentTurn } from "@launchreel/core/agent-models";
+import { isAgentEngine } from "@launchreel/core/reel-agent";
 import {
   createDb,
   grantCredits,
@@ -978,6 +980,17 @@ async function reelChat(env: Env, input: ReelChatInput): Promise<ReelChatResult>
   return { reply: String(parsed.reply ?? "").slice(0, 600), ops: Array.isArray(parsed.ops) ? parsed.ops : [], inputTokens: body.usage?.prompt_tokens ?? 0, outputTokens: body.usage?.completion_tokens ?? 0 };
 }
 
+/**
+ * One turn of Ask AI's agent (packages/core/src/reel-agent.ts): the conversation so far to the engine asked for, with
+ * this Worker's keys (the web app has none). The web route runs the tools and the loop; this only asks the model.
+ */
+async function agentStep(env: Env, input: unknown): Promise<AgentTurn> {
+  const v = (input ?? {}) as { engine?: unknown; phase?: unknown; messages?: unknown; effort?: unknown };
+  const engine = isAgentEngine(v.engine) ? v.engine : "openai";
+  const effort = v.effort === "high" || v.effort === "low" ? v.effort : "medium";
+  return agentTurn({ engine, phase: v.phase === "fix" ? "fix" : "plan", effort, messages: cleanAgentMessages(v.messages) }, { openai: env.OPENAI_API_KEY, anthropic: env.ANTHROPIC_API_KEY });
+}
+
 /** Ask AI's answer in a new project, before it has a clip (packages/core/src/project-chat.ts), with the tokens it took. */
 type ProjectChatResult = ProjectAnswer & { inputTokens: number; outputTokens: number };
 
@@ -1051,6 +1064,9 @@ export class ReelAssistant extends WorkerEntrypoint<Env> {
   async projectChat(input: unknown): Promise<ProjectChatResult> {
     return projectChat(this.env, input);
   }
+  async agentStep(input: unknown): Promise<AgentTurn> {
+    return agentStep(this.env, input);
+  }
   async searchBroll(input: { query: string; portrait: boolean }): Promise<BrollSearch> {
     return searchBroll(this.env, input);
   }
@@ -1069,6 +1085,14 @@ export default {
       if (!env.DEV_START_TOKEN || request.headers.get("x-dev-start-token") !== env.DEV_START_TOKEN) return new Response("Not found", { status: 404 });
       try {
         return Response.json(await reelChat(env, (await request.json()) as ReelChatInput));
+      } catch (err) {
+        return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status: 502 });
+      }
+    }
+    if (request.method === "POST" && url.pathname === "/dev/agent-step") {
+      if (!env.DEV_START_TOKEN || request.headers.get("x-dev-start-token") !== env.DEV_START_TOKEN) return new Response("Not found", { status: 404 });
+      try {
+        return Response.json(await agentStep(env, await request.json()));
       } catch (err) {
         return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status: 502 });
       }

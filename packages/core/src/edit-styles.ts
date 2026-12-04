@@ -2,6 +2,7 @@
 // changes, the extras, how much dead air is cut, the picture's grade, what happens at the cuts, and the music bed. A
 // strength says how much happens (fewer or more punch-ins, emojis and sounds, and effects on the cuts). Every part stays
 // changeable afterwards, in the form and in the editor; the style is only where the first render starts.
+import { BUBBLE_POP_LOOK, FILM_SUBTITLE_LOOK } from "./caption-templates";
 import type { ReelLookChanges, ReelStyle } from "./captions";
 import type { ReelEffect } from "./effects";
 import type { ReelMusic } from "./music-beds";
@@ -9,8 +10,8 @@ import type { ReelPicture } from "./picture";
 import type { ReelFont, ZoomStrength } from "./reel";
 import type { ReelCleanup } from "./trims";
 
-export type ReelEditStyle = "creator" | "clean" | "podcast" | "hype" | "cinematic" | "behind";
-export const REEL_EDIT_STYLES: readonly ReelEditStyle[] = ["creator", "clean", "podcast", "hype", "cinematic", "behind"];
+export type ReelEditStyle = "creator" | "clean" | "podcast" | "hype" | "cinematic" | "behind" | "film" | "sticker";
+export const REEL_EDIT_STYLES: readonly ReelEditStyle[] = ["creator", "clean", "podcast", "hype", "cinematic", "behind", "film", "sticker"];
 
 export type ReelStrength = "light" | "medium" | "strong";
 export const REEL_STRENGTHS: readonly ReelStrength[] = ["light", "medium", "strong"];
@@ -72,6 +73,23 @@ export const EDIT_STYLES: Record<ReelEditStyle, EditStyleSpec> = {
     label: "Behind you",
     hint: "Huge words behind the speaker, with punch-ins and sounds",
     options: { style: "behind", look: {}, fonts: ["impact", "classic"], emojis: false, zooms: true, sfx: true, hook: true, broll: false, cleanup: "pauses" },
+    picture: {},
+    cutEffect: null,
+    music: null,
+  },
+  // Taibanaz, 3 Dec 2026, toward Cardboard's range of looks: an old-film feel, and sticker words.
+  film: {
+    label: "Film",
+    hint: "An old-film grade with grain, a vignette and serif subtitles",
+    options: { style: "clean", look: FILM_SUBTITLE_LOOK, fonts: ["elegant"], emojis: false, zooms: true, sfx: false, hook: false, broll: false, cleanup: "pauses" },
+    picture: { filter: "vintage", strength: 0.9, vignette: true, grain: true },
+    cutEffect: null,
+    music: { track: "calm", volume: 0.35 },
+  },
+  sticker: {
+    label: "Sticker",
+    hint: "One big bubbly word at a time, punch-ins and pops",
+    options: { style: "single", look: BUBBLE_POP_LOOK, fonts: ["classic"], emojis: false, zooms: true, sfx: true, hook: true, broll: false, cleanup: "pauses" },
     picture: {},
     cutEffect: null,
     music: null,

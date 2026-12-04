@@ -2,16 +2,17 @@
 import { ArrowLeft, ArrowLeftRight, AudioLines, Captions, Check, CircleAlert, FileText, Film, FolderOpen, History, Keyboard, LoaderCircle, Minimize, Palette, PanelLeft, PanelRight, Pause, Play, Plus, Scissors, Smile, Sparkles, Wand2, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { matchingTemplate } from "@launchreel/core/caption-templates";
-import { captionLines, cueOf, lineOfWord, REEL_STYLES, resolveLook, type ReelLookChanges, type ReelStyle } from "@launchreel/core/captions";
+import { matchingTemplate, type CaptionTemplate } from "@launchreel/core/caption-templates";
+import { CAPTION_TEXT, captionLines, cueOf, isTextWord, lineOfWord, REEL_STYLES, resolveLook, textOfWord, withCaptionTexts, type ReelLookChanges, type ReelStyle } from "@launchreel/core/captions";
 import { EFFECTS, effectsAt, type PlacedEffect } from "@launchreel/core/effects";
 import type { ReelPicture } from "@launchreel/core/picture";
 import type { EmojiStyle, ReelEdit, ReelExport, ReelFont, VideoSource, ZoomStrength } from "@launchreel/core/reel";
 import { REEL_SOUNDS, type ReelSound } from "@launchreel/core/sounds";
 import { punchAt, soundCues, zoomAim, zoomWindows } from "@launchreel/core/timeline";
 import { cutClock, onCutTimeline, parseTrims, pauseTrims, trimAt, trimmedWords, wordsTrim, type Trim } from "@launchreel/core/trims";
-import { libraryBed, MUSIC_DEFAULT_VOLUME, ORIGINAL_MUSIC } from "@launchreel/core/music-beds";
+import { bedFile, MUSIC_DEFAULT_VOLUME, musicLabel, ORIGINAL_MUSIC, SONG_MUSIC, type Song } from "@launchreel/core/music-beds";
 import { applyChatOps, CHAT_HISTORY, type ChatOp } from "@launchreel/core/reel-chat";
+import { AGENT_ENGINE_LABEL, planText, type AgentEngine, type AgentPlan } from "@launchreel/core/reel-agent";
 import { BROLL_LENGTH, brollAt, longestShot, parseBroll, type BrollShot } from "@launchreel/core/broll";
 import { parseTransitions, type PlacedTransition, transitionDirs, transitionEffects, transitionJoints, type TransitionKind, transitionPlaces, TRANSITIONS, withTrims } from "@launchreel/core/transitions";
 import { cn } from "@/lib/cn";
@@ -30,6 +31,10 @@ import { CutsPanel, type TrimActions } from "./cuts-panel";
 import { EffectsPanel, type EffectActions } from "./effects-panel";
 import { EmojiPanel, type EmojiActions } from "./emoji-panel";
 import { ExportDialog } from "./export-dialog";
+import type { CaptionSample } from "./caption-preview";
+import { CaptionPlace } from "./caption-place";
+import { CaptionTextsPanel, type TextActions } from "./caption-texts-panel";
+import { CaptionToolbar } from "./caption-toolbar";
 import { FiltersPanel } from "./filters-panel";
 import { FontPicker } from "./font-picker";
 import { LiveCaptions, lineAt } from "./live-captions";
@@ -176,7 +181,8 @@ export function ReelEditor({
   const [busy, setBusy] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   // Editing right on the video: a word (or the hook), and what it said before, for Escape.
-  const [inline, setInline] = useState<{ word: number; original: string } | { hook: true; original: string } | null>(null);
+  // What's being typed on the video: a word, the hook, a whole spoken line (its words; applied on Done), or an added caption.
+  const [inline, setInline] = useState<{ word: number; original: string } | { hook: true; original: string } | { line: number[]; original: string; value: string } | { text: number; original: string } | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   // Wide screens: the tools' panel and Ask AI can be hidden, for a bigger preview.
   const [leftOpen, setLeftOpen] = useState(true);
@@ -273,8 +279,29 @@ export function ReelEditor({
   const cutAt = useMemo(() => cutClock(draft.edit.duration, trims), [draft.edit.duration, trims]);
   const cutWords = useMemo(() => new Set(trimmedWords(draft.edit.words, trims)), [draft.edit.words, trims]);
   const view = useMemo(() => onCutTimeline(draft.edit), [draft.edit]);
-  const look = useMemo(() => resolveLook(draft.options.style, draft.options.look), [draft.options.style, draft.options.look]);
-  const viewLines = useMemo(() => captionLines(view.words, draft.options.style, look, view), [view, draft.options.style, look]);
+  // A caption template under the pointer in the Style tab, shown on the video until the pointer leaves.
+  const [captionTry, setCaptionTry] = useState<CaptionTemplate | null>(null);
+  const shownOptions = useMemo<EditorOptions>(
+    () => (captionTry ? { ...draft.options, style: captionTry.style, look: { ...captionTry.look }, ...(captionTry.fonts ? { fonts: [...captionTry.fonts] } : {}) } : draft.options),
+    [captionTry, draft.options],
+  );
+  const look = useMemo(() => resolveLook(shownOptions.style, shownOptions.look), [shownOptions.style, shownOptions.look]);
+  const viewLines = useMemo(() => withCaptionTexts(captionLines(view.words, shownOptions.style, look, view), view.texts), [view, shownOptions.style, look]);
+  // The customer's first caption words for the template tiles (key words as marked, else the two longest).
+  const ownSample = useMemo<CaptionSample | null>(() => {
+    const hidden = new Set(draft.edit.hidden);
+    const marked = new Set(draft.edit.keywords);
+    const words: string[] = [];
+    const keys = new Set<number>();
+    for (let i = 0; i < draft.edit.words.length && words.length < 12; i++) {
+      if (hidden.has(i) || cutWords.has(i)) continue;
+      if (marked.has(i)) keys.add(words.length);
+      words.push(draft.edit.words[i].text);
+    }
+    if (words.length < 3) return null;
+    if (!keys.size) [...words.keys()].sort((a, b) => words[b].length - words[a].length).slice(0, 2).forEach((k) => keys.add(k));
+    return { words, keys };
+  }, [draft.edit.words, draft.edit.hidden, draft.edit.keywords, cutWords]);
   const viewWindows = useMemo(() => (draft.options.zooms ? zoomWindows(view, viewLines) : []), [view, viewLines, draft.options.zooms]);
   const lines = useMemo(
     () => (trims.length ? viewLines.map((l) => ({ ...l, start: cutAt.toUpload(l.start), end: cutAt.toUpload(l.end), words: l.words.map((w) => ({ ...w, start: cutAt.toUpload(w.start), end: cutAt.toUpload(w.end) })) })) : viewLines),
@@ -306,7 +333,7 @@ export function ReelEditor({
   // The music bed, on the cut clock, dipping while a word is being said (with a moment after it, as the render's release).
   const music = useRef(new MusicPlayer());
   const speech = useMemo(() => view.words.filter((_, i) => !view.hidden.includes(i)).map((w) => [w.start - 0.05, w.end + 0.3] as const), [view]);
-  music.current.music = libraryBed(view.audio.music);
+  music.current.music = bedFile(view.audio.music);
   // A product video plays its own soundtrack in the preview; with the music changed, its narration alone instead.
   const ownSound = !product || view.audio.music?.track === ORIGINAL_MUSIC;
   const narration = useRef(new TrackPlayer());
@@ -410,15 +437,24 @@ export function ReelEditor({
   const fx = effectsAt(viewEffects, viewTime);
   const zoom = 1 + (draft.options.zooms ? punchAt(viewWindows, viewTime) : 0) + fx.zoom;
   const inTrim = trimAt(trims, time);
-  const { filter, svg } = useVideoFilter(draft.edit.picture, fx, frameWidth);
+  // A look or texture under the pointer in the Looks tab, shown on the video until the pointer leaves (Cardboard's hover preview).
+  const [lookPreview, setLookPreview] = useState<Partial<ReelPicture> | null>(null);
+  const shownPicture = lookPreview ? { ...draft.edit.picture, ...lookPreview } : draft.edit.picture;
+  const grabStill = useCallback(() => (video.current ? grabFrame(video.current) : null), []);
+  const { filter, svg } = useVideoFilter(shownPicture, fx, frameWidth);
 
   /** A moment to show a word at: as it's said, on its line. */
   const timeOfWord = (word: number) => {
+    if (isTextWord(word)) return (draft.edit.texts?.[textOfWord(word)]?.at ?? 0) + 0.05;
     const cue = cueOf(draft.edit.words, word);
     const li = lineOfWord(lines, word);
     return li < 0 ? cue : Math.min(lines[li].end - 0.02, Math.max(lines[li].start + 0.01, cue + 0.01));
   };
   const behind = draft.options.style === "behind";
+  // The caption style before "Behind you" was switched on from the toolbar, to go back to.
+  const beforeBehind = useRef<ReelStyle>("bold");
+  const setLook = (patch: ReelLookChanges) =>
+    update((d) => ({ ...d, options: { ...d.options, look: Object.fromEntries(Object.entries({ ...d.options.look, ...patch }).filter(([, v]) => v !== undefined)) as ReelLookChanges } }), "look");
 
   const wordActions: WordActions = {
     select: (word) => {
@@ -590,6 +626,7 @@ export function ReelEditor({
     seek,
     setClean: (clean) => setEdit((e) => ({ ...e, audio: { ...e.audio, clean } })),
     setMusic: (track) => setEdit((e) => ({ ...e, audio: { ...e.audio, music: track ? { track, volume: e.audio.music?.volume ?? MUSIC_DEFAULT_VOLUME } : null } })),
+    setSong: (song: Song) => setEdit((e) => ({ ...e, audio: { ...e.audio, music: { track: SONG_MUSIC, volume: e.audio.music?.volume ?? MUSIC_DEFAULT_VOLUME, song } } })),
     setMusicVolume: (volume) => setEdit((e) => ({ ...e, audio: { ...e.audio, music: e.audio.music ? { ...e.audio.music, volume: Math.round(volume * 100) / 100 } : null } }), "music-volume"),
   };
   const emojiActions: EmojiActions = {
@@ -739,10 +776,70 @@ export function ReelEditor({
   // Editing on the video: click a word (or the hook) and it pauses, with an edit bar under the picture. The Text tab
   // follows along, so both ways of editing stay in step.
   const editWord = (word: number) => {
+    // An added caption's word opens that caption.
+    if (isTextWord(word)) return textActions.open(textOfWord(word));
     video.current?.pause();
     setSelected(word);
     setTab("Text");
     setInline({ word, original: draft.edit.words[word].text });
+  };
+  // The whole spoken line a word is on, typed as one: its words take the new words in order (the last one any extra),
+  // and words left over are left out of the captions (still heard), as Hidden does.
+  const editLine = (word: number) => {
+    const li = lineOfWord(lines, word);
+    if (li < 0) return;
+    const words = lines[li].words.map((w) => w.i).filter((i) => !isTextWord(i));
+    if (!words.length) return;
+    video.current?.pause();
+    setTab("Text");
+    const text = words.map((i) => draft.edit.words[i].text).join(" ");
+    setInline({ line: words, original: text, value: text });
+  };
+  const setLineText = (words: number[], text: string) => {
+    const tokens = text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+    if (!tokens.length) return;
+    setEdit((e) => {
+      const next = e.words.slice();
+      const hidden = new Set(e.hidden);
+      words.forEach((wi, k) => {
+        if (k < tokens.length) {
+          const t = (k === words.length - 1 ? tokens.slice(k).join(" ") : tokens[k]).slice(0, 40);
+          next[wi] = { ...next[wi], text: t };
+          hidden.delete(wi);
+        } else hidden.add(wi);
+      });
+      return { ...e, words: next, hidden: [...hidden].sort((a, b) => a - b) };
+    }, "line-text");
+  };
+  // Captions the customer adds: at the playhead, typed on the video at once.
+  const texts = draft.edit.texts ?? [];
+  const textActions: TextActions = {
+    add: () => {
+      const at = Math.round(Math.min(Math.max(0, time), Math.max(0, draft.edit.duration - 0.6)) * 100) / 100;
+      const length = Math.round(Math.min(CAPTION_TEXT.length, draft.edit.duration - at) * 100) / 100;
+      const list = [...texts, { at, length, text: "Your text" }].sort((a, b) => a.at - b.at);
+      const n = list.findIndex((t) => t.at === at && t.text === "Your text");
+      setEdit((e) => ({ ...e, texts: list }), "text-add");
+      video.current?.pause();
+      setTab("Text");
+      setInline({ text: n, original: "" });
+      seek(at + 0.05);
+    },
+    open: (n) => {
+      const t = texts[n];
+      if (!t) return;
+      video.current?.pause();
+      setTab("Text");
+      setInline({ text: n, original: t.text });
+      seek(t.at + 0.05);
+    },
+    setText: (n, text) => setEdit((e) => ({ ...e, texts: (e.texts ?? []).map((t, i) => (i === n ? { ...t, text: text.slice(0, CAPTION_TEXT.chars) } : t)) }), `text-${n}`),
+    setLength: (n, length) =>
+      setEdit((e) => ({ ...e, texts: (e.texts ?? []).map((t, i) => (i === n ? { ...t, length: Math.round(Math.min(CAPTION_TEXT.maxLength, e.duration - t.at, Math.max(CAPTION_TEXT.min, length)) * 100) / 100 } : t)) }), `text-length-${n}`),
+    remove: (n) => {
+      if (inline && "text" in inline) setInline(null);
+      setEdit((e) => ({ ...e, texts: (e.texts ?? []).filter((_, i) => i !== n) }), "text-remove");
+    },
   };
   const editHook = () => {
     video.current?.pause();
@@ -755,6 +852,14 @@ export function ReelEditor({
       // A word can't be left empty: it goes back to what it was.
       if (revert || !now) setEdit((e) => ({ ...e, words: e.words.map((w, i) => (i === inline.word ? { ...w, text: inline.original } : w)) }), `inline-${inline.word}`);
       else if (now !== draft.edit.words[inline.word].text) setEdit((e) => ({ ...e, words: e.words.map((w, i) => (i === inline.word ? { ...w, text: now } : w)) }), `inline-${inline.word}`);
+    } else if (inline && "line" in inline) {
+      if (!revert && inline.value.trim() && inline.value !== inline.original) setLineText(inline.line, inline.value);
+    } else if (inline && "text" in inline) {
+      // A new caption cancelled, or any left empty, goes; a change cancelled goes back.
+      const now = (texts[inline.text]?.text ?? "").replace(/\s+/g, " ").trim();
+      if ((revert && !inline.original) || (!revert && !now)) textActions.remove(inline.text);
+      else if (revert) textActions.setText(inline.text, inline.original);
+      else if (now !== texts[inline.text]?.text) textActions.setText(inline.text, now);
     } else if (inline && revert) setEdit((e) => ({ ...e, hook: inline.original }), "hook");
     setInline(null);
   };
@@ -791,6 +896,8 @@ export function ReelEditor({
     } else if (item.kind === "broll") {
       setTab("B-roll");
       brollActions.select(item.index);
+    } else if (item.kind === "line" && isTextWord(item.word)) {
+      textActions.open(textOfWord(item.word));
     } else if (item.kind === "line" || item.kind === "zoom" || item.kind === "emoji") {
       wordActions.select(item.word);
       setTab(item.kind === "emoji" ? "Emojis" : "Text");
@@ -817,6 +924,8 @@ export function ReelEditor({
   const selection = ((): { label: string; ai: string } | null => {
     const p = timelinePick;
     if (inline && "word" in inline) return { label: `Word: “${quote(wordText(inline.word))}”`, ai: `word ${inline.word} "${wordText(inline.word)}"` };
+    if (inline && "text" in inline) return { label: `Caption: “${quote(texts[inline.text]?.text ?? "")}”`, ai: `the caption the creator added at ${cutSeconds(texts[inline.text]?.at ?? 0)} ("${texts[inline.text]?.text ?? ""}")` };
+    if (inline && "line" in inline) return { label: `Line: “${quote(inline.original)}”`, ai: `the caption line of words ${inline.line[0]}-${inline.line[inline.line.length - 1]} ("${inline.original}")` };
     if (inline) return { label: "Hook title", ai: "the hook title" };
     if (range) return { label: `${clock(cutAt.toCut(range[0]))}–${clock(cutAt.toCut(range[1]))}`, ai: `the stretch from ${cutSeconds(range[0])} to ${cutSeconds(range[1])}` };
     if (p?.kind === "line") return { label: `Line: “${quote(lineText(p.word))}”`, ai: `the caption line starting at word ${p.word} ("${lineText(p.word)}")` };
@@ -838,7 +947,7 @@ export function ReelEditor({
       const r = brollRows[p.index];
       return { label: `B-roll: ${quote(r.shot.query || "stock clip")}`, ai: `the B-roll shot "${r.shot.query || "stock clip"}"${r.at === null ? "" : ` at ${r.at.toFixed(1)}s`}` };
     }
-    if (p?.kind === "music" && draft.edit.audio.music) return { label: "Music", ai: `the music (${draft.edit.audio.music.track} at ${draft.edit.audio.music.volume})` };
+    if (p?.kind === "music" && draft.edit.audio.music) return { label: "Music", ai: `the music (${musicLabel(draft.edit.audio.music)} at ${draft.edit.audio.music.volume})` };
     if (tab === "Text" && selected !== null && draft.edit.words[selected]) return { label: `Word: “${quote(wordText(selected))}”`, ai: `word ${selected} "${wordText(selected)}"` };
     return null;
   })();
@@ -849,39 +958,25 @@ export function ReelEditor({
   const latest = useRef(history);
   latest.current = history;
   const answered = useRef(0);
-  const ask = async (message: string) => {
-    // The chat so far goes with it (the latest messages; failed ones left out), so "it", "more" and "undo that" make sense.
-    // Answers that changed something carry their number, so "undo that" or "wapas karo" can name one (undo_answer).
-    const said = chat.filter((m) => !m.failed).map((m) => ({ from: m.from, text: m.text, ...(m.step !== undefined ? { answer: m.step, undone: !undoable.has(m.step) } : {}) }));
-    setAsking(true);
-    // Its steps and labels in the language they typed in (the reply comes from the model in kind).
-    const lang = chatLang(message);
-    const t = CHAT_WORDS[lang];
-    setChat((c) => [...c, { from: "you", text: message, lang }]);
-    // The answer's steps, under "Worked for": what was asked, what the assistant looked at, what it worked out.
-    const started = Date.now();
-    const words = history.present.edit.words.length;
-    // What it sees: frames spread over the video as it plays, and the playhead's.
-    const frames = framesForAsk(lookFrames.current, cutAt, trims, { at: viewTime, image: video.current ? grabFrame(video.current) : null });
-    const looked = [t.at(clock(viewTime)), ...(selection ? [selection.label] : []), ...(frames.length ? [t.frames(frames.length)] : []), words ? t.captionWords(words) : t.noCaptions];
-    const done: WorkStep[] = [
-      { title: t.read, items: [quoted(message)] },
-      { title: t.looked, items: looked },
-    ];
-    const work = (changes: string[]) => ({
-      ms: Date.now() - started,
-      steps: [...done, ...(changes.length ? [{ title: t.workedOut(changes.length), items: [t.checked] }, { title: t.made }] : [{ title: t.nothing }])],
-    });
-    // Live while it works, as Claude's and Cardboard's chats show it.
-    setLive([...done, { title: t.working, status: "active" }, { title: t.making, status: "pending" }]);
-    const res = await fetch(localAsk ? "/api/local/chat" : `/api/reels/${jobId}/chat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message, time, draft: history.present, selection: selection?.ai, history: said.slice(-CHAT_HISTORY.turns), frames }) }).catch(() => null);
-    const body = res ? ((await res.json().catch(() => ({}))) as { reply?: string; ops?: ChatOp[]; error?: string }) : { error: "You're offline. Try again in a moment." };
-    setAsking(false);
-    setLive(null);
-    if (!res?.ok || !body.ops) return setChat((c) => [...c, { from: "ai", text: body.error ?? "That didn't work. Try again in a moment.", failed: true }]);
-    const ops = body.ops;
-    if (!ops.length) return setChat((c) => [...c, { from: "ai", text: body.reply ?? "Done.", work: work([]), lang }]);
-    // Earlier answers it was asked to take back go first (as Undo this does), then its own changes.
+  // Ask AI as an agent (docs/ASK_AI_AGENT.md; Taibanaz, 3 Dec 2026): it plans a bigger edit for the creator to approve,
+  // makes a small one at once when they allow it, or asks. Its model: OpenAI unless they pick Claude where it's offered.
+  const [engines, setEngines] = useState<{ default: AgentEngine; available: AgentEngine[] } | null>(null);
+  const [askEngine, setAskEngine] = useState<AgentEngine | null>(null);
+  const [smallEdits, setSmallEdits] = useState(true);
+  useEffect(() => {
+    const prefs = readPrefs();
+    setAskEngine(prefs.askEngine);
+    setSmallEdits(prefs.smallEdits);
+    if (!canAsk) return;
+    fetch("/api/agent/engines")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((e: { default: AgentEngine; available: AgentEngine[] } | null) => e && setEngines(e))
+      .catch(() => {});
+  }, [canAsk]);
+  const engine = askEngine && engines?.available.includes(askEngine) ? askEngine : (engines?.default ?? "openai");
+  /** An answer's changes made in the draft as one step Undo this can take back: what changed, in words, and its number. */
+  const applyAnswer = (ops: ChatOp[]) => {
+    // Earlier answers it was asked to take back go first (as Undo this does), then its own changes, in the order sent.
     const make = (d: Draft) =>
       applyChatOps(
         ops.reduce((x, op) => {
@@ -895,9 +990,60 @@ export function ReelEditor({
     update((d) => (d === before ? after : make(d)));
     const step = ++answered.current;
     steps.current.set(step, { before, after });
-    const changes = describeChanges(before, after);
-    setChat((c) => [...c, { from: "ai", text: body.reply ?? "Done.", changes, step, work: work(changes), lang }]);
+    return { step, changes: describeChanges(before, after) };
   };
+  const ask = async (message: string, approve?: { plan: AgentPlan; at: ChatMessage }) => {
+    // The chat so far goes with it (the latest messages; failed ones left out; plans as their steps), so "it", "more",
+    // "step 2" and "undo that" make sense. Answers that changed something carry their number (for undo_answer).
+    const said = chat.filter((m) => !m.failed).map((m) => ({ from: m.from, text: m.plan ? planText(m.plan.plan) : m.text, ...(m.step !== undefined ? { answer: m.step, undone: !undoable.has(m.step) } : {}) }));
+    setAsking(true);
+    // Its steps and labels in the language they typed in (the reply comes from the model in kind).
+    const lang = approve?.at.lang ?? chatLang(message);
+    const t = CHAT_WORDS[lang];
+    // A new message replaces a plan still waiting: the agent plans again from it.
+    if (!approve) setChat((c) => [...c.map((m) => (m.plan?.state === "open" ? { ...m, plan: { ...m.plan, state: "cancelled" as const } } : m)), { from: "you", text: message, lang }]);
+    else setChat((c) => c.map((m) => (m === approve.at ? { ...m, plan: { ...m.plan!, state: "approved" as const } } : m)));
+    const started = Date.now();
+    const words = history.present.edit.words.length;
+    // What it sees: frames spread over the video as it plays, and the playhead's (not again for a plan approved).
+    const frames = approve ? [] : framesForAsk(lookFrames.current, cutAt, trims, { at: viewTime, image: video.current ? grabFrame(video.current) : null });
+    const looked = [t.at(clock(viewTime)), ...(selection ? [selection.label] : []), ...(frames.length ? [t.frames(frames.length)] : []), words ? t.captionWords(words) : t.noCaptions];
+    const done: WorkStep[] = approve ? [{ title: t.approved, items: approve.plan.steps.map((s) => s.what) }] : [{ title: t.read, items: [quoted(message)] }, { title: t.looked, items: looked }];
+    // Live while it works, as Claude's and Cardboard's chats show it.
+    setLive([...done, { title: approve ? t.running : t.planning, status: "active" }, ...(approve ? [] : [{ title: t.making, status: "pending" as const }])]);
+    const res = await fetch(localAsk ? "/api/local/agent" : `/api/reels/${jobId}/agent`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message, time, draft: history.present, selection: selection?.ai, history: said.slice(-CHAT_HISTORY.turns), frames, engine, smallEdits, ...(approve ? { approve: approve.plan } : {}) }),
+    }).catch(() => null);
+    type Answer = { kind?: "done" | "plan" | "ask"; reply?: string; plan?: AgentPlan; question?: string; options?: string[]; ops?: ChatOp[]; trace?: string[]; error?: string };
+    const body = res ? ((await res.json().catch(() => ({}))) as Answer) : { error: "You're offline. Try again in a moment." };
+    setAsking(false);
+    setLive(null);
+    if (!res?.ok || !body.kind) {
+      // A plan whose run failed can be approved again.
+      if (approve) setChat((c) => c.map((m) => (m.plan && m.plan.plan === approve.at.plan?.plan ? { ...m, plan: { ...m.plan, state: "open" as const } } : m)));
+      return setChat((c) => [...c, { from: "ai", text: body.error ?? "That didn't work. Try again in a moment.", failed: true }]);
+    }
+    const made = body.ops?.length ? applyAnswer(body.ops) : null;
+    const work = {
+      ms: Date.now() - started,
+      steps: [...done, ...(body.trace?.length ? [{ title: t.did, items: body.trace }] : []), ...(made?.changes.length ? [{ title: t.made }] : body.kind === "done" ? [{ title: t.nothing }] : [])],
+    };
+    const answer: ChatMessage = { from: "ai", text: "", work, lang, ...(made ? { changes: made.changes, step: made.step } : {}) };
+    if (body.kind === "plan" && body.plan) answer.plan = { plan: body.plan, state: "open", request: message };
+    if (body.kind === "ask") answer.options = body.options;
+    answer.text = (body.kind === "ask" ? body.question : body.reply) || (made ? "Done." : "");
+    setChat((c) => [...c, answer]);
+  };
+  // The agent's settings under the box, in the language of the latest message.
+  const askWords = CHAT_WORDS[[...chat].reverse().find((m) => m.from === "you")?.lang ?? "en"];
+  const approvePlan = (m: ChatMessage, kept: number[]) => {
+    if (!m.plan || asking) return;
+    const plan = { ...m.plan.plan, steps: kept.map((i) => m.plan!.plan.steps[i]).filter(Boolean) };
+    void ask(m.plan.request, { plan, at: m });
+  };
+  const cancelPlan = (m: ChatMessage) => setChat((c) => c.map((x) => (x === m && x.plan ? { ...x, plan: { ...x.plan, state: "cancelled" as const } } : x)));
   // Undo this: the answer's parts put back, as a step of its own (so it can be redone); later edits elsewhere stay.
   const undoAnswer = (m: ChatMessage) => {
     const s = m.step === undefined ? undefined : steps.current.get(m.step);
@@ -1084,19 +1230,40 @@ export function ReelEditor({
               {joints.length > 0 && <TransitionLayers main={video} src={previewUrl} joints={joints} clock={cutAt} trims={trims} />}
             </div>
             <BrollLayer shots={view.broll} time={viewTime} playing={playing} filter={filter} />
-            <PictureLayers picture={draft.edit.picture} fx={fx} animate={playing} />
+            <PictureLayers picture={shownPicture} fx={fx} animate={playing} />
             <LiveCaptions
               look={look}
-              options={draft.options}
+              options={shownOptions}
               edit={view}
               lines={viewLines}
               time={viewTime}
               onWord={editWord}
               onHook={editHook}
-              onMove={(offset, done) => update((d) => ({ ...d, options: { ...d.options, look: { ...d.options.look, offset: offset || undefined } } }), done ? "move-done" : "move")}
+              onMove={({ offset, shift }, done) => update((d) => ({ ...d, options: { ...d.options, look: { ...d.options.look, offset: offset || undefined, shift: shift || undefined } } }), done ? "move-done" : "move")}
               selected={inline && "word" in inline ? inline.word : null}
               aspect={aspect}
             />
+            {/* Click a caption and its style controls come to the words, as on Cardboard's canvas. */}
+            {inline && ("word" in inline || "text" in inline || "line" in inline) && captionsShown && !playing && (
+              <CaptionToolbar
+                onEditLine={"word" in inline ? () => editLine(inline.word) : undefined}
+                style={draft.options.style}
+                changes={draft.options.look}
+                onChange={setLook}
+                behind={product ? null : behind}
+                onBehind={(on) => {
+                  if (on) beforeBehind.current = draft.options.style;
+                  setOptions({ style: on ? "behind" : beforeBehind.current === "behind" ? "bold" : beforeBehind.current });
+                }}
+                onTemplates={() => {
+                  closeInline();
+                  setLeftOpen(true);
+                  setTab("Style");
+                }}
+                onClose={() => closeInline()}
+                position={look.position}
+              />
+            )}
             {/* Paused on a stretch that's cut: it isn't in the video, and it can be put back. */}
             {!playing && inTrim >= 0 && (
               <div className="absolute inset-x-3 top-1/2 z-20 flex -translate-y-1/2 items-center justify-between gap-2 rounded-lg bg-black/75 px-3 py-2 text-[13px] text-white backdrop-blur-sm">
@@ -1109,7 +1276,13 @@ export function ReelEditor({
             {/* Nothing over the video, as Cardboard's: play is in the timeline's header (and Space, or a click on the
                 video); captions are edited with a click on them. */}
           </div>
-          {inline && (
+          {inline && "line" in inline && (
+            <InlineEditor key={`l${inline.line[0]}`} label="Caption line" value={inline.value} maxLength={120} onChange={(value) => setInline({ ...inline, value })} onDone={() => closeInline()} onCancel={() => closeInline(true)} className={barWidth} />
+          )}
+          {inline && "text" in inline && (
+            <InlineEditor key={`t${inline.text}`} label="Your caption" value={texts[inline.text]?.text ?? ""} maxLength={CAPTION_TEXT.chars} onChange={(value) => textActions.setText(inline.text, value)} onDone={() => closeInline()} onCancel={() => closeInline(true)} className={barWidth} />
+          )}
+          {inline && ("word" in inline || "hook" in inline) && (
             <InlineEditor
               key={"word" in inline ? `w${inline.word}` : "hook"}
               label={"word" in inline ? "Word" : "Hook title"}
@@ -1182,7 +1355,7 @@ export function ReelEditor({
         </div>
 
         {/* What to change: the chosen tool. */}
-        <div className={cn("min-w-0 lg:col-start-2 lg:row-start-1 lg:overflow-y-auto lg:border-r lg:border-editor-line lg:bg-editor-panel lg:p-4", tab === "Ask AI" && "hidden lg:block", !leftOpen && "lg:hidden")}>
+        <div className={cn("min-w-0 lg:col-start-2 lg:row-start-1 lg:overflow-y-auto lg:overflow-x-hidden lg:border-r lg:border-editor-line lg:bg-editor-panel lg:p-4", tab === "Ask AI" && "hidden lg:block", !leftOpen && "lg:hidden")}>
           <p className="mb-4 hidden text-lg font-semibold tracking-tight text-gray-1000 lg:block">{panelTab}</p>
 
           {panelTab === "Library" && (
@@ -1224,12 +1397,12 @@ export function ReelEditor({
               {(!product || captionsShown) && (
                 <>
                   <div>
-                    <p className="mb-2 text-[13px] font-medium text-gray-1000">Templates</p>
-                    <TemplateGallery value={matchingTemplate(draft.options.style, draft.options.look, draft.options.fonts)?.id} onPick={(t) => setOptions({ style: t.style, look: { ...t.look }, ...(t.fonts ? { fonts: [...t.fonts] } : {}) })} product={Boolean(product)} />
+                    <p className="mb-2 text-sm font-medium text-gray-1000">Templates</p>
+                    <TemplateGallery value={matchingTemplate(draft.options.style, draft.options.look, draft.options.fonts)?.id} onPick={(t) => setOptions({ style: t.style, look: { ...t.look }, ...(t.fonts ? { fonts: [...t.fonts] } : {}) })} product={Boolean(product)} grab={grabStill} sample={ownSample} onPreview={setCaptionTry} />
                   </div>
                   <div>
-                    <p className="mb-2 text-[13px] font-medium text-gray-1000">Caption style</p>
-                    <StylePicker value={draft.options.style} onChange={(style) => setOptions({ style })} changes={draft.options.look} styles={product ? REEL_STYLES.filter((x) => x !== "behind") : REEL_STYLES} />
+                    <p className="mb-2 text-sm font-medium text-gray-1000">Position</p>
+                    <CaptionPlace style={draft.options.style} changes={draft.options.look} onChange={setLook} />
                   </div>
                   {behind && (
                     <div>
@@ -1237,13 +1410,26 @@ export function ReelEditor({
                       <FontPicker value={draft.options.fonts} onChange={(fonts) => setOptions({ fonts })} changes={draft.options.look} />
                     </div>
                   )}
-                  <LookEditor style={draft.options.style} changes={draft.options.look} onChange={(change) => update((d) => ({ ...d, options: { ...d.options, look: change(d.options.look) } }), "look")} fonts={draft.options.fonts} showPreview={false} />
+                  <div>
+                    <p className="mb-2 text-sm font-medium text-gray-1000">Customise</p>
+                    <LookEditor style={draft.options.style} changes={draft.options.look} onChange={(change) => update((d) => ({ ...d, options: { ...d.options, look: change(d.options.look) } }), "look")} fonts={draft.options.fonts} showPreview={false} showPosition={false} />
+                  </div>
+                  {/* The plain styles the templates are built on, for starting from scratch. */}
+                  <details className="group rounded-lg border border-gray-alpha-400">
+                    <summary className="cursor-pointer list-none px-3 py-2.5 text-sm font-medium text-gray-1000 [&::-webkit-details-marker]:hidden">
+                      Base styles <span className="font-normal text-gray-900">(start from scratch)</span>
+                    </summary>
+                    <div className="border-t border-gray-alpha-400 p-3">
+                      <StylePicker value={draft.options.style} onChange={(style) => setOptions({ style })} changes={draft.options.look} styles={product ? REEL_STYLES.filter((x) => x !== "behind") : REEL_STYLES} />
+                    </div>
+                  </details>
                 </>
               )}
             </div>
           )}
 
           {panelTab === "Text" && !captionsShown && <p className="mb-3 rounded-md border border-gray-alpha-400 px-3 py-2 text-[13px] text-gray-900">Captions are off. The words still place emojis, punch-ins, sounds and cuts.</p>}
+          {panelTab === "Text" && <CaptionTextsPanel texts={texts} time={time} editing={inline && "text" in inline ? inline.text : null} actions={textActions} toCut={cutAt.toCut} />}
           {panelTab === "Text" && (
             <TranscriptEditor
               edit={draft.edit}
@@ -1289,7 +1475,7 @@ export function ReelEditor({
             </div>
           )}
 
-          {panelTab === "Looks" && <FiltersPanel picture={draft.edit.picture} onChange={setPicture} />}
+          {panelTab === "Looks" && <FiltersPanel picture={draft.edit.picture} onChange={setPicture} onPreview={setLookPreview} grab={grabStill} aspect={aspect.width / aspect.height} />}
 
           {panelTab === "Audio" && <AudioPanel sounds={draft.edit.sounds} hookSound={draft.edit.hookSound} hookOn={hookShown} on={draft.options.sfx} time={time} audio={draft.edit.audio} actions={soundActions} video={product} />}
         </div>
@@ -1354,6 +1540,46 @@ export function ReelEditor({
                 context={`At ${clock(viewTime)}${selection ? ` · ${selection.label}` : ""}`}
                 inputRef={askBox}
                 fill
+                onApprove={approvePlan}
+                onCancelPlan={cancelPlan}
+                footer={
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-gray-900">
+                    <label className="flex cursor-pointer items-center gap-1.5" title={askWords.smallEditsHint}>
+                      <input
+                        type="checkbox"
+                        checked={smallEdits}
+                        onChange={(e) => {
+                          setSmallEdits(e.target.checked);
+                          writePrefs({ smallEdits: e.target.checked });
+                        }}
+                        className="size-3 accent-[#C6FF3D]"
+                      />
+                      {askWords.smallEdits}
+                    </label>
+                    {engines && engines.available.length > 1 && (
+                      <label className="flex items-center gap-1">
+                        Model
+                        <select
+                          value={engine}
+                          onChange={(e) => {
+                            const next = e.target.value as AgentEngine;
+                            setAskEngine(next);
+                            writePrefs({ askEngine: next });
+                          }}
+                          disabled={asking}
+                          className="rounded bg-transparent px-1 py-0.5 text-gray-1000 hover:bg-gray-alpha-100 focus:outline-none [&>option]:bg-[#16181d]"
+                        >
+                          {engines.available.map((e) => (
+                            <option key={e} value={e}>
+                              {AGENT_ENGINE_LABEL[e]}
+                              {e === engines.default ? " (default)" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                }
               />
             )}
           </div>

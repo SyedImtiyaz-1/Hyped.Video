@@ -34,12 +34,14 @@ if (!VIDEO_FORMATS.includes(format as VideoFormat)) throw new Error(`--format mu
 const videoType = (option("--type") ?? "launch") as BragRequest["videoType"];
 const music = (option("--music") ?? "upbeat") as BragRequest["music"];
 const template = option("--template");
+// The customer's words, as a job's notes (scripts/docker-video.ps1 -Notes passes them through the environment).
+const notes = option("--notes") ?? (process.env.HYPED_NOTES?.trim() || null);
 // Which skill made it, so runs of brag-slim and Hyped's skills can be compared side by side.
 const suffix = `-${template ?? videoType}-${format}-${durationSec}s${process.env.HYPED_SKILLS === "1" ? "-hyped" : ""}`;
 const cases: { name: string; req: BragRequest }[] = args.length
   ? args.map((url) => ({
       name: url.replace(/^https?:\/\//, "").replace(/[^a-z0-9]+/gi, "-") + suffix,
-      req: { source: { type: url.includes("github.com") ? "GITHUB" : "WEBSITE", url }, durationSec, format, videoType, music, template },
+      req: { source: { type: url.includes("github.com") ? "GITHUB" : "WEBSITE", url }, durationSec, format, videoType, music, template, notes },
     }))
   : readdirSync(EXAMPLES).map((name) => ({ name: name + suffix, req: { source: { type: "LOCAL", url: join(EXAMPLES, name) }, durationSec, format, videoType, music, template } }));
 

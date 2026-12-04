@@ -47,6 +47,20 @@ type Words = {
   inProgress: string;
   undo: string;
   undone: string;
+  // The agent's plan (Taibanaz, 3 Dec 2026): its card, its buttons, and what it did.
+  planning: string;
+  planned: (n: number) => string;
+  did: string;
+  approve: (n: number, all: boolean) => string;
+  cancel: string;
+  planHint: string;
+  approved: string;
+  cancelled: string;
+  running: string;
+  smallEdits: string;
+  smallEditsHint: string;
+  // A video Ask AI proposes in the empty editor (Taibanaz, 3 Dec 2026): its card and how the making goes.
+  video: { title: string; website: string; template: string; size: string; length: string; cost: string; credits: (n: number) => string; make: string; making: string; made: string; madeHint: string; failed: string; consent: (n: number) => string; local: string };
 };
 
 export const CHAT_WORDS: Record<ChatLang, Words> = {
@@ -81,6 +95,33 @@ export const CHAT_WORDS: Record<ChatLang, Words> = {
     inProgress: "In progress",
     undo: "Undo this",
     undone: "Undone",
+    planning: "Making a plan",
+    planned: (n) => `Planned ${n} step${n === 1 ? "" : "s"}`,
+    did: "What it did",
+    approve: (n, all) => (all ? "Approve all" : `Approve ${n} step${n === 1 ? "" : "s"}`),
+    cancel: "Cancel",
+    planHint: "Untick a step to skip it, or type what to change.",
+    approved: "Approved",
+    cancelled: "Cancelled",
+    running: "Making the approved steps",
+    smallEdits: "Just do small edits",
+    smallEditsHint: "Up to 3 changes with no cuts happen at once; bigger edits show a plan first.",
+    video: {
+      title: "The video",
+      website: "Website",
+      template: "Template",
+      size: "Size",
+      length: "Length",
+      cost: "Cost",
+      credits: (n) => `${n} credit${n === 1 ? "" : "s"}`,
+      make: "Make it",
+      making: "Making your video",
+      made: "Made",
+      madeHint: "It's in the library: click it to open it in the editor.",
+      failed: "Not made",
+      consent: (n) => `Make it spends ${n} credit${n === 1 ? "" : "s"}, and you confirm you own the product or may promote it.`,
+      local: "On this computer: made in Docker, 20–40 minutes, about $1–4 of OpenAI.",
+    },
   },
   hinglish: {
     read: "Aapki baat padhi",
@@ -113,6 +154,33 @@ export const CHAT_WORDS: Record<ChatLang, Words> = {
     inProgress: "Chal raha hai",
     undo: "Ise wapas karo",
     undone: "Wapas ho gaya",
+    planning: "Plan bana raha hai",
+    planned: (n) => `${n} step ka plan banaya`,
+    did: "Kya kiya",
+    approve: (n, all) => (all ? "Sab approve karo" : `${n} step approve karo`),
+    cancel: "Rehne do",
+    planHint: "Koi step nahi chahiye to uska tick hatao, ya likho kya badalna hai.",
+    approved: "Approve ho gaya",
+    cancelled: "Cancel ho gaya",
+    running: "Approve kiye steps laga raha hai",
+    smallEdits: "Chhote edit seedhe karo",
+    smallEditsHint: "3 tak badlav, bina cut ke, turant ho jaate hain; bade edit pehle plan dikhate hain.",
+    video: {
+      title: "Video",
+      website: "Website",
+      template: "Template",
+      size: "Size",
+      length: "Lambai",
+      cost: "Kharcha",
+      credits: (n) => `${n} credit`,
+      make: "Banao",
+      making: "Video ban raha hai",
+      made: "Ban gaya",
+      madeHint: "Library mein hai: editor mein kholne ke liye us par click karo.",
+      failed: "Nahi bana",
+      consent: (n) => `Banao dabane par ${n} credit lagenge, aur aap confirm karte ho ki product aapka hai ya aap use promote kar sakte ho.`,
+      local: "Is computer par: Docker mein banega, 20–40 minute, lagbhag $1–4 OpenAI ka kharcha.",
+    },
   },
   hindi: {
     read: "आपकी बात पढ़ी",
@@ -145,5 +213,32 @@ export const CHAT_WORDS: Record<ChatLang, Words> = {
     inProgress: "चल रहा है",
     undo: "इसे वापस करो",
     undone: "वापस हो गया",
+    planning: "योजना बना रहा है",
+    planned: (n) => `${n} कदम की योजना बनाई`,
+    did: "क्या किया",
+    approve: (n, all) => (all ? "सब मंज़ूर करो" : `${n} कदम मंज़ूर करो`),
+    cancel: "रहने दो",
+    planHint: "जो कदम नहीं चाहिए उसका टिक हटाएँ, या लिखें क्या बदलना है।",
+    approved: "मंज़ूर हो गया",
+    cancelled: "रद्द हो गया",
+    running: "मंज़ूर कदम लगा रहा है",
+    smallEdits: "छोटे एडिट सीधे करो",
+    smallEditsHint: "3 तक बदलाव, बिना कट के, तुरंत हो जाते हैं; बड़े एडिट पहले योजना दिखाते हैं।",
+    video: {
+      title: "वीडियो",
+      website: "वेबसाइट",
+      template: "टेम्पलेट",
+      size: "आकार",
+      length: "लंबाई",
+      cost: "ख़र्च",
+      credits: (n) => `${n} क्रेडिट`,
+      make: "बनाओ",
+      making: "वीडियो बन रहा है",
+      made: "बन गया",
+      madeHint: "लाइब्रेरी में है: एडिटर में खोलने के लिए उस पर क्लिक करें।",
+      failed: "नहीं बना",
+      consent: (n) => `बनाओ दबाने पर ${n} क्रेडिट लगेंगे, और आप पुष्टि करते हैं कि प्रोडक्ट आपका है या आप उसका प्रचार कर सकते हैं।`,
+      local: "इस कंप्यूटर पर: Docker में बनेगा, 20–40 मिनट, लगभग $1–4 OpenAI का ख़र्च।",
+    },
   },
 };

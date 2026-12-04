@@ -11,6 +11,7 @@
     "postinstall": "prisma generate"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.128.0",
     "@prisma/adapter-pg": "^6.19.3",
     "@prisma/client": "^6.16.0",
     "pg": "^8.23.0"
@@ -40,6 +41,9 @@
     "./music-beds": "./src/music-beds.ts",
     "./edit-styles": "./src/edit-styles.ts",
     "./reel-chat": "./src/reel-chat.ts",
+    "./reel-agent": "./src/reel-agent.ts",
+    "./agent-models": "./src/agent-models.ts",
+    "./agent-run": "./src/agent-run.ts",
     "./clipper": "./src/clipper.ts",
     "./project-chat": "./src/project-chat.ts",
     "./broll": "./src/broll.ts",
