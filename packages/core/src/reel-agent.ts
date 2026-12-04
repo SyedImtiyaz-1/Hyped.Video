@@ -33,7 +33,8 @@ export const AGENT_LIMITS = {
 } as const;
 
 /** What a request does: plan (read, then propose a plan, or make a small edit), or fix (after an approved plan is made). */
-export type AgentPhase = "plan" | "fix";
+/** plan: read, plan, ask or make a small edit; fix: make an approved plan right; review: check the work against the request. */
+export type AgentPhase = "plan" | "fix" | "review";
 
 /** One step of a plan, as the creator approves it: in words, and its changes (checked against the reel). */
 export type AgentPlanStep = { what: string; where: string; ops: ChatOp[] };
@@ -105,14 +106,16 @@ const TOOLS: Record<AgentToolName, AgentTool> = {
   report: {
     name: "report",
     description:
-      "After changes are made: every part of the creator's request (in their words, short), whether the reel now does it (read from the reel, not from what you meant to do), and a note when it isn't done or was done differently; then your closing message, in their language, 1 to 3 sentences (what changed, and what couldn't be done; don't mention the check when it found nothing). Fix what you can with make_changes before calling it. Ends your turn.",
+      "After changes are made: every part of the creator's request (in their words, short), whether the reel now does it (read from the reel, not from what you meant to do), and a note when it isn't done or was done differently; then your closing message, in their language, 1 to 3 sentences (what changed, and what couldn't be done; don't mention the check when it found nothing; plain words, as a person says them: 'yellow', 'bigger', 'at the top', never a colour code, a size number or a field name the creator didn't use). Fix what you can with make_changes before calling it. Ends your turn.",
     schema: object({ parts: { type: "array", items: object({ asked: { type: "string" }, done: { type: "boolean" }, note: { type: "string" } }) }, reply: { type: "string" } }),
   },
 };
 
 /** The tools for a phase: planning reads, plans, asks or makes a small edit; fixing reads, checks, changes and finishes. */
 export function agentTools(phase: AgentPhase): AgentTool[] {
-  const names: AgentToolName[] = phase === "plan" ? ["get_edit", "get_transcript", "find_moments", "check", "make_changes", "propose_plan", "ask", "finish"] : ["get_edit", "get_transcript", "find_moments", "check", "make_changes", "report"];
+  // The review is given the reel as it is now, so it has no get_edit (reading it again only took a turn).
+  const names: AgentToolName[] =
+    phase === "plan" ? ["get_edit", "get_transcript", "find_moments", "check", "make_changes", "propose_plan", "ask", "finish"] : phase === "fix" ? ["get_edit", "get_transcript", "find_moments", "check", "make_changes", "report"] : ["get_transcript", "find_moments", "check", "make_changes", "report"];
   return names.map((n) => TOOLS[n]);
 }
 
@@ -159,6 +162,7 @@ export const AGENT_SYSTEM = [
   "1. Understand. The reel and its frames come with the request; read more with get_transcript and find_moments (\"every number\", \"when I mention the price\"). Never guess a second or a word number you could find out. Use the frames for what's seen (a face, a product, text on screen, a gesture).",
   "2. Plan. Call propose_plan: a one-line summary, then numbered steps in plain words, one step per idea, each saying what it changes and where (seconds as the video plays now, and the words it covers), with its changes. Keep it short: the creator reads it on a phone. Seconds in a plan are always on the video as it plays now, before the plan's own cuts: the editor makes the cuts after everything else, so every second stays right. For an effect or a transition on the cuts the plan itself makes, use effect_at_cuts or transitions_at_cuts (made after the cuts).",
   "   - Skip the plan only when the request says small edits are allowed and it needs 3 changes or fewer, with no cuts and no B-roll: then call make_changes, then finish.",
+  "   - Cutting pauses: the reel lists the long pauses cut_pauses would take out. When it says none, cutting them changes nothing: say so in your answer (with finish), don't plan it. Something \"on every cut\" that has no at-cuts change (sounds, captions, zooms) goes at the seconds of the cuts the plan makes: for pauses, the seconds listed.",
   "   - A question about the video (what's in it, how long, what a setting is) needs no changes: answer it with finish.",
   "3. After approval (you'll be told the plan was made, with the check's result): fix only what the check found or what's clearly wrong, with make_changes, at most 2 rounds. Do only what was approved; change nothing else.",
   "   CHECK YOUR WORK (after any changes, approved or small): you'll get the reel as it is now. Split the creator's request into its parts (every thing they asked for: each word to change, colour, place, second, size, sound) and check each one against the reel now, field by field: the exact colour, the exact second, the exact words, the place. A part that didn't land, landed somewhere else or only half: make it right with make_changes. Then call report with every part and whether the reel now does it. Never mark a part done that the reel doesn't show; never change what wasn't asked.",
@@ -221,8 +225,8 @@ export function agentReview(input: { message: string; made: string[]; left: stri
     `Changes you made: ${input.made.join("; ") || "none"}.`,
     ...(input.left.length ? [`Left out: ${input.left.join("; ")}.`] : []),
     `Check: ${input.issues.length ? input.issues.join(" ") : "no problems found."}`,
-    `Your draft closing message: ${input.reply.slice(0, 600) || "(none)"}`,
-    "Check every part of the request against the reel now (below), field by field. Make right any part that didn't land with make_changes (small fixes only), then call report; its reply is the closing message, in the creator's language (keep the draft's words when nothing changed).",
+    ...(input.reply && input.reply !== "Done." ? [`Your draft closing message: ${input.reply.slice(0, 600)}`] : []),
+    "Check every part of the request against the reel now (below), field by field. Make right any part that didn't land with make_changes (small fixes only), then call report; its reply is the closing message, in the creator's language: short, what changed in plain words, as a person tells a friend (keep the draft's words when there is one and nothing changed).",
   ].join("\n");
 }
 
@@ -306,7 +310,6 @@ export async function runAgentTool(name: string, input: unknown, state: AgentSta
   const clock = cutClock(edit.duration, edit.trims);
   switch (name) {
     case "get_edit":
-      state.trace.push("Read the reel");
       return { content: chatContext(state.draft, state.playhead, state.video) };
     case "get_transcript": {
       const from = typeof args.from === "number" ? args.from : 0;
@@ -363,7 +366,12 @@ export async function runAgentTool(name: string, input: unknown, state: AgentSta
       if (missing.length) state.left.push(`no stock footage found for ${missing.map((q) => `"${q}"`).join(", ")}`);
       state.trace.push(`Made ${ops.length} change${ops.length === 1 ? "" : "s"}: ${[...new Set(ops.map(opName))].join(", ")}`);
       const issues = checkEdit(state.draft, state.video);
+      // A small edit made while planning ends the turn: the review that follows checks every part of the request (and
+      // makes what's missing), and writes the reply, so a "finish" turn here would only add time. An undo alone is
+      // the editor's to make, so the model closes that one itself.
+      const ends = state.phase === "plan" && ops.some((op) => op.op !== "undo_answer");
       return {
+        ...(ends ? { end: { kind: "finish" as const, reply: "" } } : {}),
         content: [
           `Made: ${ops.map(opName).join(", ")}.`,
           ...(dropped > 0 ? [`${dropped} change${dropped === 1 ? " was" : "s were"} left out (wrong fields, words or seconds).`] : []),
@@ -395,8 +403,6 @@ export async function runAgentTool(name: string, input: unknown, state: AgentSta
       });
       const reply = text(args.reply, 600);
       if (!reply) return { content: "Write the closing message in reply.", error: true };
-      const done = checked.filter((c) => c.done).length;
-      if (checked.length) state.trace.push(`Checked the reel against the request: ${done} of ${checked.length} done`);
       return { content: "Reported.", end: { kind: "finish", reply, checked } };
     }
     default:

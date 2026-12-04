@@ -296,3 +296,22 @@ export const CHAT_WORDS: Record<ChatLang, Words> = {
     },
   },
 };
+
+/**
+ * A line from the agent's own steps ("Made 1 change: caption look", "Checked the reel: all good"), in the language of
+ * the message: the agent writes them in English, and the steps around them follow the customer's language. The names
+ * of the changes stay as the editor names them.
+ */
+export function traceLine(line: string, lang: ChatLang): string {
+  if (lang === "en") return line;
+  const hi = lang === "hindi";
+  let m: RegExpMatchArray | null;
+  if ((m = line.match(/^Made (\d+) approved steps? \((\d+) changes?\)$/))) return hi ? `मंज़ूर किए ${m[1]} कदम पूरे किए (${m[2]} बदलाव)` : `${m[1]} approved step pure kiye (${m[2]} badlaav)`;
+  if ((m = line.match(/^Made (\d+) changes?: (.*)$/))) return hi ? `${m[1]} बदलाव किए: ${m[2]}` : `${m[1]} badlaav kiye: ${m[2]}`;
+  if (line === "Checked the reel: all good") return hi ? "रील जाँची: सब ठीक" : "Reel check ki: sab theek";
+  if ((m = line.match(/^Checked the reel: (\d+) to fix$/))) return hi ? `रील जाँची: ${m[1]} ठीक करने हैं` : `Reel check ki: ${m[1]} theek karne hain`;
+  if ((m = line.match(/^Read the transcript(.*)$/))) return hi ? `बोले गए शब्द पढ़े${m[1]}` : `Bole gaye shabd padhe${m[1]}`;
+  if ((m = line.match(/^Searched for (.*): (\d+) found$/))) return hi ? `${m[1]} खोजा: ${m[2]} मिले` : `${m[1]} dhundha: ${m[2]} mile`;
+  if ((m = line.match(/^Planned (\d+) steps?$/))) return hi ? `${m[1]} कदम की योजना बनाई` : `${m[1]} step ka plan banaya`;
+  return line;
+}

@@ -24,7 +24,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { AudioPanel, type SoundActions } from "./audio-panel";
 import { BrollLayer } from "./broll-layer";
 import { BrollPanel, type BrollActions, type BrollRow } from "./broll-panel";
-import { CHAT_WORDS, chatLang } from "./chat-lang";
+import { CHAT_WORDS, chatLang, traceLine } from "./chat-lang";
 import { framesForAsk, grabFrame, useLookFrames } from "./look-frames";
 import { ChatPanel, quoted, type ChatMessage, type WorkStep } from "./chat-panel";
 import { describeChanges, revertChanges } from "./chat-steps";
@@ -1315,7 +1315,7 @@ export function ReelEditor({
       ms: Date.now() - started,
       steps: [
         ...done,
-        ...(body.trace?.length ? [{ title: t.did, items: body.trace }] : []),
+        ...(body.trace?.length ? [{ title: t.did, items: body.trace.map((line) => traceLine(line, lang)) }] : []),
         // Each part of the request, checked against the reel after the changes (✓ done, ✗ not, with why).
         ...(body.checked?.length ? [{ title: t.review, items: body.checked.map((c) => `${c.done ? "✓" : "✗"} ${c.asked}${c.note ? `: ${c.note}` : ""}`) }] : []),
         ...(made?.changes.length ? [{ title: t.made }] : body.kind === "done" ? [{ title: t.nothing }] : [])],
@@ -1344,7 +1344,11 @@ export function ReelEditor({
   }, [chat, draft]);
   const restoreTo = (m: ChatMessage) => {
     if (!m.checkpoint || asking) return;
-    update(() => m.checkpoint as Draft);
+    // The captions' words are the recording's, not an edit: a checkpoint from before they came in keeps today's.
+    update((d) => {
+      const back = m.checkpoint as Draft;
+      return back.edit.words.length || !d.edit.words.length ? back : { ...back, edit: { ...back.edit, words: d.edit.words } };
+    });
     setChat((c) => [...c, { from: "ai", text: CHAT_WORDS[m.lang ?? "en"].restored, lang: m.lang }]);
   };
   // The next queued message goes once the agent is free (one at a time, in the order sent).

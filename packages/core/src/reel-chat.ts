@@ -298,11 +298,15 @@ export function chatContext(draft: ChatDraft, playhead: number, video?: VideoSou
     `Added captions (the creator's own text, shown not spoken; seconds as it plays): ${(edit.texts ?? []).map((x) => `"${x.text}" ${t2(clock.toCut(x.at))}-${t2(clock.toCut(x.at) + x.length)}`).join(", ") || "none"}.`,
     `Effects: ${view.effects.map((e) => `${e.effect} at ${t2(e.at)} (${e.length}s)`).join(", ") || "none"}. Sounds: ${view.sounds.map((s) => `${s.sound} at ${t2(s.at)}`).join(", ") || "none"}.`,
     `Cuts: ${edit.trims.map((t) => `${t.reason} ${t2(clock.toCut(t.start))} (${(t.end - t.start).toFixed(1)}s)`).join(", ") || "none"}.`,
+    ...(video ? [] : [`Long pauses not cut yet (what cut_pauses takes out): ${pausesLeft(edit).map((t) => `${t2(clock.toCut(t.start))} (${(t.end - t.start).toFixed(1)}s)`).join(", ") || "none, so cut_pauses changes nothing"}.`]),
     `B-roll: ${view.broll.map((b) => `"${b.query || "stock clip"}" ${t2(b.at)}-${t2(b.at + b.length)}`).join(", ") || "none"}.`,
     `Transitions: ${transitionJoints(edit).map((j) => `${j.kind}${j.dir ? ` ${j.dir}` : ""} at ${t2(j.joint)} (${j.length}s)`).join(", ") || "none"}. Places they can go: ${transitionPlaces(edit).map((p) => t2(clock.toCut(p))).join(", ") || "none (no cuts)"}.`,
     `Available: styles ${REEL_STYLES.filter((x) => !video || x !== "behind").join(", ")}; fonts ${CAPTION_FONTS.join(", ")}; ${video ? "" : `big-word fonts ${REEL_FONTS.join(", ")}; `}effects ${REEL_EFFECTS.join(", ")}; transitions ${REEL_TRANSITIONS.map((k) => (transitionDirs(k).length ? `${k} (${transitionDirs(k).join("/")})` : k)).join(", ")}; sounds ${REEL_SOUND_IDS.join(", ")}; music ${[...REEL_MUSIC_IDS, ...(video ? [ORIGINAL_MUSIC] : [])].join(", ")}; looks ${REEL_FILTERS.join(", ")}.`,
   ].join("\n");
 }
+
+/** The long pauses cut_pauses would cut now: those not inside a cut already. */
+const pausesLeft = (edit: ReelEdit) => pauseTrims(edit.words, edit.duration).filter((t) => trimAt(edit.trims, (t.start + t.end) / 2) < 0);
 
 type RawOp = Partial<Record<string, unknown>> & { op?: unknown };
 /** A transition's way, when its kind has that one (else its default, or none for kinds without one). */

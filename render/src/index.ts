@@ -988,7 +988,7 @@ async function agentStep(env: Env, input: unknown): Promise<AgentTurn> {
   const v = (input ?? {}) as { engine?: unknown; phase?: unknown; messages?: unknown; effort?: unknown };
   const engine = isAgentEngine(v.engine) ? v.engine : "openai";
   const effort = v.effort === "high" || v.effort === "low" ? v.effort : "medium";
-  return agentTurn({ engine, phase: v.phase === "fix" ? "fix" : "plan", effort, messages: cleanAgentMessages(v.messages) }, { openai: env.OPENAI_API_KEY, anthropic: env.ANTHROPIC_API_KEY });
+  return agentTurn({ engine, phase: v.phase === "fix" || v.phase === "review" ? v.phase : "plan", effort, messages: cleanAgentMessages(v.messages) }, { openai: env.OPENAI_API_KEY, anthropic: env.ANTHROPIC_API_KEY });
 }
 
 /** Ask AI's answer in a new project, before it has a clip (packages/core/src/project-chat.ts), with the tokens it took. */

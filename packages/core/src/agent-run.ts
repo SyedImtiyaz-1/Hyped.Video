@@ -35,8 +35,10 @@ export type AgentRun = {
 /** The model's turns and the tools, until the request ends (or runs out of turns or tool calls). */
 async function loop(phase: AgentPhase, state: AgentState, messages: AgentMessage[], run: AgentRun, usage: { input: number; output: number }): Promise<AgentEnd | null> {
   let calls = 0;
+  // The review compares settings with the request: it needs less thought than planning, and answers sooner with less.
+  const effort = phase === "review" ? "low" : "medium";
   for (let turn = 0; turn < AGENT_LIMITS.turns; turn++) {
-    const answer = await run.step({ engine: run.engine, phase, messages, effort: "medium" });
+    const answer = await run.step({ engine: run.engine, phase, messages, effort });
     if (!answer) throw new Error("unavailable");
     usage.input += answer.inputTokens;
     usage.output += answer.outputTokens;
@@ -80,7 +82,8 @@ export async function runAgent(run: AgentRun): Promise<AgentResponse> {
       let reply = end?.kind === "finish" && end.reply ? end.reply : state.made.length ? "Done." : "I couldn't work that one out. Try saying it another way.";
       let checked: AgentCheck[] | undefined;
       // A small edit made without a plan is checked too: each part of the request against the reel now, fixed if missed.
-      if (state.made.length) {
+      // Not an undo alone: the editor makes it (the draft here can't show it), and the model has already said so.
+      if (state.made.some((op) => op.op !== "undo_answer")) {
         const review = await check(run, state, usage, agentReview({ message: run.message, made: state.made.map(describeOp), left: state.left, issues: checkEdit(state.draft, state.video), reply }), true);
         if (review) ({ reply, checked } = { reply: review.reply || reply, checked: review.checked });
       }
@@ -117,13 +120,14 @@ export async function runAgent(run: AgentRun): Promise<AgentResponse> {
 
 /**
  * The agent checks its own work, as Cardboard's does: the request against the reel as it is now, each part done or not,
- * with fixes for what didn't land (small ones only after a small edit). No frames: they show the video before the changes.
+ * with fixes for what didn't land (small ones only after a small edit). Not the video's frames (they show it before
+ * the changes), but the creator's own pictures to match, if any, so "like this" is checked against them.
  */
 async function check(run: AgentRun, state: AgentState, usage: { input: number; output: number }, brief: string, small: boolean): Promise<{ reply: string; checked?: AgentCheck[] } | null> {
-  state.phase = "fix";
+  state.phase = "review";
   state.small = small;
   try {
-    const end = await loop("fix", state, opening(run, `${brief}\n\nThe reel now:\n${chatContext(state.draft, run.playhead, run.video)}`, []), run, usage);
+    const end = await loop("review", state, opening(run, `${brief}\n\nThe reel now:\n${chatContext(state.draft, run.playhead, run.video)}`, run.frames.filter((f) => f.reference)), run, usage);
     return end?.kind === "finish" ? { reply: end.reply, checked: end.checked } : null;
   } catch (err) {
     // The changes made stand even when the check fails.

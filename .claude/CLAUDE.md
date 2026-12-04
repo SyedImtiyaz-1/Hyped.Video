@@ -441,6 +441,13 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   what they point at). Tested on OpenAI: 15 eval requests passed (one honest ✗: "keep only 6 s" ends at 7.0 s on a word
   boundary) and a pink condensed-capitals reference gave Anton, #FF2F91, top, outline. Still Syed's (render): media
   from a link or YouTube, several clips, voiceover, generated footage, reframe, speed. Render deploys before web.
+  Tested end to end in headless Chrome (Taibanaz, 4 Dec: "pahle khud test krna"), 12 requests on the sample clip; then
+  fixed: a small edit took 35–67 s (now 7–12 s: a small make_changes ends the planning turn, and the check is its own
+  `review` phase, effort low, with no get_edit, as the reel comes with it; render's agentStep takes `review`); steps
+  in English under Hinglish/Hindi (`traceLine` in `chat-lang.ts`); Restore to a message sent before the captions came
+  in took them away (the transcript is kept); the check said it couldn't see the reference (it now gets the pictures);
+  "cut the pauses" on a clip with none planned whooshes anyway (the context lists the long pauses left, "none" says
+  so); an undo alone is no longer "checked" into a second change; replies in plain words, no colour codes.
 - The editor like Cardboard's, "sab kuch" (Taibanaz, 4 Dec; in PR #30): compared with Cardboard's 52
   changelog entries (to 23 Nov 2026). Built, web only: Shift/⌘-click picks more timeline pieces; Delete removes them
   all as one undo step; ⌘C / ⌘X / ⌘V (at the playhead) / ⌘D (right after) for B-roll, effects (with their sound) and
