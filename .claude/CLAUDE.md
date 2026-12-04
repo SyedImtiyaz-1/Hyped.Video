@@ -425,8 +425,8 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
 - PR #29 (3 Dec, `launch/editor-ask-ai` → `main`; Taibanaz asked for it): everything from `launch/epidemic-music` (music
   library, motion-graphics templates, looks, captions, Ask AI as an agent, video from a prompt, matched captions) in
   one commit, since the parts share files. Render deploys before web; no schema change.
-- Ask AI like Cardboard's chat (Taibanaz, 4 Dec: "jo bhi likhugi ya bolugi wo pura exact kaam kare"; on
-  `launch/editor-ask-ai`, not committed: PR #29 is still open, so a commit there joins it). Compared with Cardboard's
+- Ask AI like Cardboard's chat (Taibanaz, 4 Dec: "jo bhi likhugi ya bolugi wo pura exact kaam kare"). This and the
+  editor work below are PR #30 (`launch/editor-cardboard` → `main`, 4 Dec), built on PR #29: #29 merges first. Compared with Cardboard's
   changelog: it checks its own work, lets you stop and queue, rewind to checkpoints, attach a reference, find media
   from links and make footage. Built: **self-check** (core: after any changes, small or an approved plan, the agent gets
   the request and the reel as it is now, splits the request into its parts, fixes what didn't land with make_changes
@@ -441,7 +441,7 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   what they point at). Tested on OpenAI: 15 eval requests passed (one honest ✗: "keep only 6 s" ends at 7.0 s on a word
   boundary) and a pink condensed-capitals reference gave Anton, #FF2F91, top, outline. Still Syed's (render): media
   from a link or YouTube, several clips, voiceover, generated footage, reframe, speed. Render deploys before web.
-- The editor like Cardboard's, "sab kuch" (Taibanaz, 4 Dec; same branch, not committed): compared with Cardboard's 52
+- The editor like Cardboard's, "sab kuch" (Taibanaz, 4 Dec; in PR #30): compared with Cardboard's 52
   changelog entries (to 23 Nov 2026). Built, web only: Shift/⌘-click picks more timeline pieces; Delete removes them
   all as one undo step; ⌘C / ⌘X / ⌘V (at the playhead) / ⌘D (right after) for B-roll, effects (with their sound) and
   sounds; Alt-drag drags a copy; moved edges snap to other pieces' edges and caption lines as well as the playhead, and
