@@ -142,7 +142,7 @@ export function videoOptions(captions: boolean, accent?: string | null): ReelOpt
 
 /** An edit that changes nothing: the words, and where the picture cuts from shot to shot. */
 export function blankEdit(duration: number, width: number, height: number, words: ReelEdit["words"], cuts: number[] = []): ReelEdit {
-  return parseReelEdit({ version: 1, duration, width, height, words, cuts }) ?? { version: 1, duration, width, height, words: [], hidden: [], breaks: [], keywords: [], emojis: [], emojiStyle: { size: "m", place: "auto" }, zooms: [], sounds: [], hookSound: null, effects: [], picture: parsePicture(null), cuts: [], hook: "", trims: [], audio: parseAudio(null), broll: [], transitions: [], texts: [] };
+  return parseReelEdit({ version: 1, duration, width, height, words, cuts }) ?? { version: 1, duration, width, height, words: [], hidden: [], breaks: [], keywords: [], emojis: [], emojiStyle: { size: "m", place: "auto" }, zooms: [], sounds: [], hookSound: null, effects: [], picture: parsePicture(null), cuts: [], hook: "", trims: [], audio: parseAudio(null), broll: [], transitions: [], texts: [], splits: [] };
 }
 
 /** How far a punch-in goes: a little, a normal punch, or a lot closer. */
@@ -196,7 +196,25 @@ export type ReelEdit = {
   transitions: PlacedTransition[];
   /** Captions the customer added, not spoken (CaptionText in captions.ts), on the recording's clock. */
   texts: CaptionText[];
+  /**
+   * Where the creator split the video into clips on the timeline (B, or ✂ at the pointer, as Cardboard's "Split at
+   * playhead"), on the recording's clock. A split changes nothing by itself: each clip can then be cut out or trimmed
+   * from its edges, and a transition can go at it, as at a cut (transitions.ts). Taibanaz, 4 Dec 2026.
+   */
+  splits: number[];
 };
+
+/** At most this many splits in an edit. */
+export const MAX_SPLITS = 200;
+/** Splits, checked: seconds inside the video, to the millisecond, at least 0.1 s apart, in order. */
+export function parseSplits(value: unknown, duration: number): number[] {
+  if (!Array.isArray(value)) return [];
+  const out: number[] = [];
+  for (const t of value.map(Number).filter((t) => Number.isFinite(t) && t > 0.05 && t < duration - 0.05).map((t) => Math.round(t * 1000) / 1000).sort((a, b) => a - b)) {
+    if (!out.length || t - out[out.length - 1] >= 0.1) out.push(t);
+  }
+  return out.slice(0, MAX_SPLITS);
+}
 
 // What the caption fonts can draw (as the runner checks): Latin, Greek and Cyrillic letters, digits and punctuation.
 const DRAWABLE = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Common}\p{Script=Inherited}]*$/u;
@@ -293,6 +311,7 @@ export function parseReelEdit(value: unknown, original?: ReelEdit): ReelEdit | n
     broll: parseBroll(v.broll, duration),
     transitions: parseTransitions(v.transitions, duration),
     texts: parseCaptionTexts(v.texts, duration),
+    splits: parseSplits(v.splits, duration),
   };
 }
 

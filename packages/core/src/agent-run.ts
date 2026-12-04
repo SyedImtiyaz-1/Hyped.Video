@@ -3,12 +3,12 @@
 // tools (runAgentTool, on a copy of the draft), and ends with a plan for the creator to approve, a question, or the
 // changes it made with a closing message. Approving sends the plan back: its changes are made here (cuts last), checked,
 // fixed in at most two rounds, and returned for the editor to apply as one answer.
-import { AGENT_LIMITS, agentAfterPlan, agentBrief, checkEdit, cleanApproved, orderPlanOps, runAgentTool, type AgentEngine, type AgentEnd, type AgentMessage, type AgentPhase, type AgentPlan, type AgentResult, type AgentState, type AgentTurn, type AgentTurnInput, type FindFootage } from "./reel-agent";
+import { AGENT_LIMITS, agentAfterPlan, agentBrief, agentReview, checkEdit, cleanApproved, orderPlanOps, runAgentTool, type AgentCheck, type AgentEngine, type AgentEnd, type AgentMessage, type AgentPhase, type AgentPlan, type AgentResult, type AgentState, type AgentTurn, type AgentTurnInput, type FindFootage } from "./reel-agent";
 import { applyChatOps, chatContext, type ChatDraft, type ChatFrame, type ChatOp, type ChatTurn } from "./reel-chat";
 import type { VideoSource } from "./reel";
 
 /** What the editor gets back: changes made (with a reply), a plan to approve, or a question; and what it did. */
-export type AgentResponse = { trace: string[]; engine: AgentEngine } & ({ kind: "done"; reply: string; ops: ChatOp[] } | { kind: "plan"; reply: string; plan: AgentPlan; ops: ChatOp[] } | { kind: "ask"; question: string; options: string[]; ops: ChatOp[] });
+export type AgentResponse = { trace: string[]; engine: AgentEngine } & ({ kind: "done"; reply: string; ops: ChatOp[]; checked?: AgentCheck[] } | { kind: "plan"; reply: string; plan: AgentPlan; ops: ChatOp[] } | { kind: "ask"; question: string; options: string[]; ops: ChatOp[] });
 
 export type AgentRun = {
   engine: AgentEngine;
@@ -47,7 +47,7 @@ async function loop(phase: AgentPhase, state: AgentState, messages: AgentMessage
     let end: AgentEnd | null = null;
     for (const call of answer.calls) {
       if (++calls > AGENT_LIMITS.calls) {
-        results.push({ id: call.id, content: "That's the most tool calls for one request: call finish now and say what's left.", error: true });
+        results.push({ id: call.id, content: `That's the most tool calls for one request: call ${phase === "plan" ? "finish" : "report"} now and say what's left.`, error: true });
         continue;
       }
       const result = await runAgentTool(call.name, call.input, state, run.findFootage);
@@ -77,8 +77,14 @@ export async function runAgent(run: AgentRun): Promise<AgentResponse> {
       const end = await loop("plan", state, opening(run, agentBrief({ context: run.context, message: run.message, smallEdits: run.smallEdits })), run, usage);
       if (end?.kind === "plan") return { kind: "plan", reply: end.reply, plan: end.plan, ops: state.made, trace: state.trace, engine: run.engine };
       if (end?.kind === "ask") return { kind: "ask", question: end.question, options: end.options, ops: state.made, trace: state.trace, engine: run.engine };
-      const reply = end?.kind === "finish" && end.reply ? end.reply : state.made.length ? "Done." : "I couldn't work that one out. Try saying it another way.";
-      return { kind: "done", reply: withLeft(reply, state.left), ops: state.made, trace: state.trace, engine: run.engine };
+      let reply = end?.kind === "finish" && end.reply ? end.reply : state.made.length ? "Done." : "I couldn't work that one out. Try saying it another way.";
+      let checked: AgentCheck[] | undefined;
+      // A small edit made without a plan is checked too: each part of the request against the reel now, fixed if missed.
+      if (state.made.length) {
+        const review = await check(run, state, usage, agentReview({ message: run.message, made: state.made.map(describeOp), left: state.left, issues: checkEdit(state.draft, state.video), reply }), true);
+        if (review) ({ reply, checked } = { reply: review.reply || reply, checked: review.checked });
+      }
+      return { kind: "done", reply: withLeft(reply, state.left), ops: state.made, trace: state.trace, engine: run.engine, ...(checked?.length ? { checked } : {}) };
     }
 
     // An approved plan: its changes made here, cuts last, then checked and fixed.
@@ -101,21 +107,35 @@ export async function runAgent(run: AgentRun): Promise<AgentResponse> {
     const issues = checkEdit(state.draft, state.video);
     state.trace.push(issues.length ? `Checked the reel: ${issues.length} to fix` : "Checked the reel: all good");
     const made = plan.steps.map((s) => s.what);
-    let reply = "";
-    try {
-      const brief = `${agentAfterPlan({ message: run.message, plan, made, left: state.left, issues })}\n\nThe reel now:\n${chatContext(state.draft, run.playhead, run.video)}`;
-      // No frames this time: they show the video before the plan, and the check says what to fix.
-      const end = await loop("fix", state, opening(run, brief, []), run, usage);
-      reply = end?.kind === "finish" ? end.reply : "";
-    } catch (err) {
-      // The approved changes stand even when the closing turn fails.
-      console.error(`[ask-ai-agent] ${run.label}: closing turn`, err);
-    }
-    return { kind: "done", reply: withLeft(reply || `Done: ${made.join("; ")}.`, state.left), ops: state.made, trace: state.trace, engine: run.engine };
+    const review = await check(run, state, usage, agentAfterPlan({ message: run.message, plan, made, left: state.left, issues }), false);
+    return { kind: "done", reply: withLeft(review?.reply || `Done: ${made.join("; ")}.`, state.left), ops: state.made, trace: state.trace, engine: run.engine, ...(review?.checked?.length ? { checked: review.checked } : {}) };
   } finally {
     run.usage?.(usage);
     console.log(`[ask-ai-agent] ${run.label}: ${run.engine}, ${state.made.length} changes, ${usage.input}+${usage.output} tokens, ${state.trace.length} steps`);
   }
 }
+
+/**
+ * The agent checks its own work, as Cardboard's does: the request against the reel as it is now, each part done or not,
+ * with fixes for what didn't land (small ones only after a small edit). No frames: they show the video before the changes.
+ */
+async function check(run: AgentRun, state: AgentState, usage: { input: number; output: number }, brief: string, small: boolean): Promise<{ reply: string; checked?: AgentCheck[] } | null> {
+  state.phase = "fix";
+  state.small = small;
+  try {
+    const end = await loop("fix", state, opening(run, `${brief}\n\nThe reel now:\n${chatContext(state.draft, run.playhead, run.video)}`, []), run, usage);
+    return end?.kind === "finish" ? { reply: end.reply, checked: end.checked } : null;
+  } catch (err) {
+    // The changes made stand even when the check fails.
+    console.error(`[ask-ai-agent] ${run.label}: check`, err);
+    return null;
+  }
+}
+
+/** A change in a few words, for the check's brief. */
+const describeOp = (op: ChatOp) => {
+  const { op: name, ...rest } = op;
+  return `${name.replace(/_/g, " ")} ${JSON.stringify(rest).slice(0, 200)}`;
+};
 
 const withLeft = (reply: string, left: string[]) => (left.length && !/footage|b-roll/i.test(reply) ? `${reply} (Left out: ${left.join("; ")}.)` : reply);

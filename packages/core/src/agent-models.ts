@@ -4,7 +4,7 @@
 // development makes the call with its own key. Server-side only: the web app's pages never import this.
 import Anthropic from "@anthropic-ai/sdk";
 import { AGENT_MODEL, AGENT_SYSTEM, agentTools, type AgentCall, type AgentMessage, type AgentResult, type AgentTurn, type AgentTurnInput } from "./reel-agent";
-import { cleanChatFrames } from "./reel-chat";
+import { cleanChatFrames, frameLabel } from "./reel-chat";
 
 export type { AgentCall, AgentEffort, AgentMessage, AgentResult, AgentTurn, AgentTurnInput } from "./reel-agent";
 export type AgentKeys = { openai?: string; openaiBase?: string; anthropic?: string };
@@ -34,7 +34,7 @@ function openaiInput(messages: AgentMessage[]): OpenAIItem[] {
       const frames = m.frames ?? [];
       out.push({
         role: "user",
-        content: [{ type: "input_text", text: m.text }, ...frames.flatMap((f) => [{ type: "input_text", text: `Frame at ${f.at.toFixed(1)}s${f.playhead ? " (the playhead)" : ""}:` }, { type: "input_image", image_url: f.image, detail: "low" }])],
+        content: [{ type: "input_text", text: m.text }, ...frames.flatMap((f) => [{ type: "input_text", text: frameLabel(f) }, { type: "input_image", image_url: f.image, detail: "low" }])],
       });
     } else if (m.role === "assistant") {
       // OpenAI's own turn goes back as it came (its reasoning included); another's, or the chat so far, as text and calls.
@@ -111,7 +111,7 @@ function claudeMessages(messages: AgentMessage[]): Anthropic.Beta.BetaMessagePar
         const match = /^data:(image\/(?:jpeg|png));base64,(.+)$/.exec(f.image);
         return match
           ? [
-              { type: "text" as const, text: `Frame at ${f.at.toFixed(1)}s${f.playhead ? " (the playhead)" : ""}:` },
+              { type: "text" as const, text: frameLabel(f) },
               { type: "image" as const, source: { type: "base64" as const, media_type: match[1] as "image/jpeg" | "image/png", data: match[2] } },
             ]
           : [];

@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, ArrowLeftRight, AudioLines, Captions, Check, CircleAlert, FileText, Film, FolderOpen, History, Keyboard, LoaderCircle, Minimize, Palette, PanelLeft, PanelRight, Pause, Play, Plus, Scissors, Smile, Sparkles, Wand2, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, AudioLines, Captions, Check, CircleAlert, FileText, Film, FolderOpen, History, Keyboard, LoaderCircle, MessageSquare, Minimize, Palette, PanelLeft, PanelRight, Pause, Play, Plus, Scissors, Smile, Sparkles, Trash2, Type, Wand2, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { matchingTemplate, type CaptionTemplate } from "@launchreel/core/caption-templates";
@@ -7,6 +7,7 @@ import { CAPTION_TEXT, captionLines, cueOf, isTextWord, lineOfWord, REEL_STYLES,
 import { EFFECTS, effectsAt, type PlacedEffect } from "@launchreel/core/effects";
 import type { ReelPicture } from "@launchreel/core/picture";
 import type { EmojiStyle, ReelEdit, ReelExport, ReelFont, VideoSource, ZoomStrength } from "@launchreel/core/reel";
+import { parseSplits } from "@launchreel/core/reel";
 import { REEL_SOUNDS, type ReelSound } from "@launchreel/core/sounds";
 import { punchAt, soundCues, zoomAim, zoomWindows } from "@launchreel/core/timeline";
 import { cutClock, onCutTimeline, parseTrims, pauseTrims, trimAt, trimmedWords, wordsTrim, type Trim } from "@launchreel/core/trims";
@@ -41,9 +42,10 @@ import { LiveCaptions, lineAt } from "./live-captions";
 import { LookEditor } from "./look-editor";
 import { MediaPanel, shapeName } from "./media-panel";
 import { PictureLayers, useVideoFilter, viewTransform } from "./picture-layers";
-import { ReelTimeline, type TimelineDrag, type TimelineItem } from "./reel-timeline";
+import { ReelTimeline, videoClips, type TimelineDrag, type TimelineItem, type TimelineMenuItem } from "./reel-timeline";
 import { CuePlayer, MusicPlayer, preloadSounds, TrackPlayer } from "./sfx-player";
 import { ShortcutsDialog } from "./shortcuts-dialog";
+import { TranscriptSearch } from "./transcript-search";
 import { StylePicker } from "./style-picker";
 import { TemplateGallery } from "./template-gallery";
 import { TransitionLayers } from "./transition-layers";
@@ -66,6 +68,64 @@ const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60))
 // A chat's name, as Cardboard's header shows it: its first request.
 const chatTitle = (chat: ChatMessage[]) => chat.find((m) => m.from === "you")?.text ?? "Ask AI";
 const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
+
+// ---- The timeline's pick: removed, copied, pasted and duplicated together ----
+
+/** Pieces that can be removed, copied or duplicated (a cut can only be removed: put back). */
+const removable = (item: TimelineItem) => item.kind === "broll" || item.kind === "effect" || item.kind === "sound" || item.kind === "trim" || item.kind === "clip";
+/** A copied piece: B-roll, an effect (with its sound), or a sound. */
+type Clip = { kind: "broll"; shot: BrollShot } | { kind: "effect"; effect: PlacedEffect; sound: ReelEdit["sounds"][number] | null } | { kind: "sound"; sound: ReelEdit["sounds"][number] };
+const clipAt = (c: Clip) => (c.kind === "broll" ? c.shot.at : c.kind === "effect" ? c.effect.at : c.sound.at);
+const clipEnd = (c: Clip) => (c.kind === "broll" ? c.shot.at + c.shot.length : c.kind === "effect" ? c.effect.at + c.effect.length : c.sound.at + 0.5);
+const effectSound = (e: ReelEdit, effect: PlacedEffect) => e.sounds.findIndex((s) => Math.abs(s.at - effect.at) < 0.001 && s.sound === EFFECTS[effect.effect].sound);
+/** What's picked, as pieces to paste, in time order (a sound already going with a picked effect isn't copied twice). */
+function copyOf(e: ReelEdit, items: readonly TimelineItem[]): Clip[] {
+  const out: Clip[] = [];
+  const withEffects = new Set<number>();
+  for (const it of items) {
+    if (it.kind === "broll" && e.broll[it.index]) out.push({ kind: "broll", shot: e.broll[it.index] });
+    else if (it.kind === "effect" && e.effects[it.index]) {
+      const k = effectSound(e, e.effects[it.index]);
+      if (k >= 0) withEffects.add(k);
+      out.push({ kind: "effect", effect: e.effects[it.index], sound: k >= 0 ? e.sounds[k] : null });
+    }
+  }
+  for (const it of items) if (it.kind === "sound" && e.sounds[it.index] && !withEffects.has(it.index)) out.push({ kind: "sound", sound: e.sounds[it.index] });
+  return out.sort((a, b) => clipAt(a) - clipAt(b));
+}
+/** The pieces pasted with the first at `at`, the others keeping their distance from it (B-roll that would overlap is left out by parseBroll). */
+function pasteInto(e: ReelEdit, clip: readonly Clip[], at: number): ReelEdit {
+  if (!clip.length) return e;
+  const shift = at - clipAt(clip[0]);
+  const place = (t: number) => Math.round(Math.max(0, Math.min(e.duration - 0.05, t + shift)) * 1000) / 1000;
+  const broll = [...e.broll];
+  const effects = [...e.effects];
+  const sounds = [...e.sounds];
+  for (const c of clip) {
+    if (c.kind === "broll") broll.push({ ...c.shot, at: place(c.shot.at) });
+    else if (c.kind === "effect") {
+      effects.push({ ...c.effect, at: place(c.effect.at) });
+      if (c.sound) sounds.push({ ...c.sound, at: place(c.effect.at) });
+    } else sounds.push({ ...c.sound, at: place(c.sound.at) });
+  }
+  return { ...e, broll: parseBroll(broll.sort((a, b) => a.at - b.at), e.duration), effects: effects.sort((a, b) => a.at - b.at), sounds: sounds.sort((a, b) => a.at - b.at) };
+}
+/** The picked pieces taken out, in one go (an effect takes its sound along; a cut is put back). */
+function removeFrom(e: ReelEdit, items: readonly TimelineItem[]): ReelEdit {
+  const of = (kind: TimelineItem["kind"]) => new Set(items.flatMap((i) => (i.kind === kind && "index" in i ? [i.index] : [])));
+  const [shots, fx, sfx, cuts] = [of("broll"), of("effect"), of("sound"), of("trim")];
+  for (const k of fx) {
+    const paired = e.effects[k] ? effectSound(e, e.effects[k]) : -1;
+    if (paired >= 0) sfx.add(paired);
+  }
+  const next = { ...e, broll: e.broll.filter((_, i) => !shots.has(i)), effects: e.effects.filter((_, i) => !fx.has(i)), sounds: e.sounds.filter((_, i) => !sfx.has(i)) };
+  // A clip of the video removed: cut out, the rest closing up (as Cardboard's ripple delete). At least a second stays.
+  const clips = videoClips(e);
+  const gone = items.flatMap((i) => (i.kind === "clip" ? clips.filter(([a]) => Math.abs(a - i.start) < 0.001) : []));
+  const left = clips.filter((c) => !gone.includes(c)).reduce((n, [a, b]) => n + b - a, 0);
+  const clipCuts = left >= 1 ? gone.map(([a, b]) => ({ start: a, end: b, reason: "cut" as const })) : [];
+  return cuts.size || clipCuts.length ? withTrims(next, parseTrims([...e.trims.filter((_, i) => !cuts.has(i)), ...clipCuts], e.duration)) : next;
+}
 const ms = (t: number) => Math.round(t * 1000) / 1000;
 // One frame at the render's 30 fps: what the arrow keys step.
 const FRAME = 1 / 30;
@@ -176,6 +236,9 @@ export function ReelEditor({
   const [asking, setAsking] = useState(false);
   // While Ask AI works: its steps as they happen.
   const [live, setLive] = useState<WorkStep[] | null>(null);
+  // Stop and the queue (as Cardboard's chat): the request under way can be stopped, and messages sent meanwhile wait.
+  const running = useRef<{ abort: AbortController; plan: AgentPlan | null } | null>(null);
+  const [queued, setQueued] = useState<{ text: string; images: string[] }[]>([]);
   const [exportState, setExportState] = useState<ReelExport | null>(initialExport);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -184,6 +247,8 @@ export function ReelEditor({
   // What's being typed on the video: a word, the hook, a whole spoken line (its words; applied on Done), or an added caption.
   const [inline, setInline] = useState<{ word: number; original: string } | { hook: true; original: string } | { line: number[]; original: string; value: string } | { text: number; original: string } | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
+  // ⌘F: find what was said.
+  const [searchOpen, setSearchOpen] = useState(false);
   // Wide screens: the tools' panel and Ask AI can be hidden, for a bigger preview.
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
@@ -389,6 +454,28 @@ export function ReelEditor({
       narration.current.reset();
     };
   }, [playing]);
+  // The skimmer (the pointer over the timeline, paused): the preview goes to that moment and the playhead stays where it
+  // was (`skimHeld`), back there when the pointer leaves. A click or a drag on the timeline moves the playhead for good.
+  const skimHeld = useRef<number | null>(null);
+  // Where the pointer is on the timeline (B splits there, as Cardboard's "the split happens at the hover line").
+  const hoverAt = useRef<number | null>(null);
+  const skim = (t: number | null) => {
+    hoverAt.current = t;
+    if (playing) return;
+    if (t === null) {
+      const at = skimHeld.current;
+      skimHeld.current = null;
+      if (at !== null) seek(at);
+      return;
+    }
+    // Where the playhead really is now (the video's own time: `time` here may be a render behind a click just made).
+    skimHeld.current ??= video.current?.currentTime ?? time;
+    seek(t);
+  };
+  const seekFromTimeline = (t: number) => {
+    skimHeld.current = null;
+    seek(t);
+  };
   const seek = (t: number) => {
     const clamped = Math.max(0, Math.min(draft.edit.duration, t));
     if (video.current) video.current.currentTime = clamped;
@@ -400,6 +487,13 @@ export function ReelEditor({
   const toggle = () => {
     const v = video.current;
     if (!v) return;
+    // Playing goes from the playhead, not from where the skimmer last showed.
+    if (skimHeld.current !== null && v.paused) {
+      const at = skimHeld.current;
+      skimHeld.current = null;
+      v.currentTime = at;
+      setTime(at);
+    }
     if (v.paused) void v.play();
     else v.pause();
   };
@@ -670,38 +764,64 @@ export function ReelEditor({
   // piece removed. A drag works from the edit as it was when the drag began, so the pieces' order can't shift under it,
   // and it's one undo step. Moved pieces snap to the playhead, unless that's off in Settings → Preferences.
   const [timelinePick, setTimelinePick] = useState<TimelineItem | null>(null);
+  // More pieces picked with Shift or ⌘/Ctrl (removed, copied and duplicated with the first).
+  const [morePicks, setMorePicks] = useState<TimelineItem[]>([]);
+  const picks = timelinePick ? [timelinePick, ...morePicks] : [];
   const [range, setRange] = useState<[number, number] | null>(null);
   const dragBase = useRef<ReelEdit | null>(null);
   const [snap, setSnap] = useState(true);
   useEffect(() => setSnap(readPrefs().snap), []);
-  const near = (t: number) => ms(Math.max(0, Math.min(draft.edit.duration, snap && Math.abs(t - time) < 0.12 ? time : t)));
-  const dragPiece = ({ item, mode, delta }: TimelineDrag) => {
+  // What a moved edge snaps to, as Cardboard's timeline: the playhead, and the other pieces' edges and the caption lines'
+  // starts (S turns it off). `own` is where the edge began, so it doesn't stick to itself.
+  const edges = useMemo(() => {
+    const e = draft.edit;
+    return [...e.effects.map((x) => x.at), ...e.sounds.map((x) => x.at), ...e.broll.flatMap((b) => [b.at, b.at + b.length]), ...e.trims.flatMap((t) => [t.start, t.end]), ...(e.splits ?? []), ...lines.map((l) => l.start)];
+  }, [draft.edit, lines]);
+  const near = (t: number, own?: number) => {
+    let to = t;
+    if (snap) {
+      let best = 0.12;
+      for (const p of [time, ...edges]) {
+        if (own !== undefined && Math.abs(p - own) < 0.001) continue;
+        if (Math.abs(p - t) < best) (best = Math.abs(p - t)), (to = p);
+      }
+    }
+    return ms(Math.max(0, Math.min(draft.edit.duration, to)));
+  };
+  const dragPiece = ({ item, mode, delta, copy }: TimelineDrag) => {
     const base = (dragBase.current ??= draft.edit);
-    const group = `timeline-${JSON.stringify(item)}`;
+    const group = `timeline-${JSON.stringify(item)}${copy ? "-copy" : ""}`;
+    // Alt/Option-drag: a copy goes where it's dropped, and the piece stays.
+    if (copy && (item.kind === "broll" || item.kind === "effect" || item.kind === "sound")) {
+      const clip = copyOf(base, [item]);
+      const first = clip[0] ? clipAt(clip[0]) : 0;
+      setEdit(() => pasteInto(base, clip, near(first + delta, first)), group);
+      return;
+    }
     if (item.kind === "broll") {
       const shots = base.broll.map((s, i) =>
         i !== item.index
           ? s
           : mode === "move"
-            ? { ...s, at: near(s.at + delta) }
+            ? { ...s, at: near(s.at + delta, s.at) }
             : mode === "end"
-              ? { ...s, length: ms(Math.max(BROLL_LENGTH.min, s.length + delta)) }
-              : { ...s, at: near(s.at + delta), length: ms(Math.max(BROLL_LENGTH.min, s.length - delta)) },
+              ? { ...s, length: ms(Math.max(BROLL_LENGTH.min, near(s.at + s.length + delta, s.at + s.length) - s.at)) }
+              : { ...s, at: near(s.at + delta, s.at), length: ms(Math.max(BROLL_LENGTH.min, s.length - (near(s.at + delta, s.at) - s.at))) },
       );
       setEdit(() => ({ ...base, broll: parseBroll(shots, base.duration) }), group);
     } else if (item.kind === "effect") {
       const old = base.effects[item.index];
       const spec = EFFECTS[old.effect];
-      const next = mode === "end" ? { ...old, length: ms(Math.max(spec.min, Math.min(spec.max, old.length + delta))) } : { ...old, at: near(old.at + delta) };
+      const next = mode === "end" ? { ...old, length: ms(Math.max(spec.min, Math.min(spec.max, old.length + delta))) } : { ...old, at: near(old.at + delta, old.at) };
       // Its sound goes along, as when it's moved in the Effects tab.
       const paired = pairedSound(base, old);
       setEdit(() => ({ ...base, effects: base.effects.map((x, k) => (k === item.index ? next : x)).sort((a, b) => a.at - b.at), sounds: base.sounds.map((s, k) => (k === paired ? { ...s, at: next.at } : s)).sort((a, b) => a.at - b.at) }), group);
     } else if (item.kind === "sound") {
-      setEdit(() => ({ ...base, sounds: base.sounds.map((s, k) => (k === item.index ? { ...s, at: near(s.at + delta) } : s)).sort((a, b) => a.at - b.at) }), group);
+      setEdit(() => ({ ...base, sounds: base.sounds.map((s, k) => (k === item.index ? { ...s, at: near(s.at + delta, s.at) } : s)).sort((a, b) => a.at - b.at) }), group);
     } else if (item.kind === "trim") {
       const t = base.trims[item.index];
-      const shift = near(t.start + delta) - t.start;
-      const moved = mode === "move" ? { ...t, start: t.start + shift, end: t.end + shift } : mode === "start" ? { ...t, start: near(Math.min(t.end - 0.05, t.start + delta)) } : { ...t, end: near(Math.max(t.start + 0.05, t.end + delta)) };
+      const shift = near(t.start + delta, t.start) - t.start;
+      const moved = mode === "move" ? { ...t, start: t.start + shift, end: t.end + shift } : mode === "start" ? { ...t, start: near(Math.min(t.end - 0.05, t.start + delta), t.start) } : { ...t, end: near(Math.max(t.start + 0.05, t.end + delta), t.end) };
       setEdit(() => ({ ...base, trims: parseTrims(base.trims.map((x, k) => (k === item.index ? moved : x)), base.duration) }), group);
     }
   };
@@ -709,19 +829,131 @@ export function ReelEditor({
     dragBase.current = null;
     // Its place among the pieces may have changed.
     setTimelinePick(null);
+    setMorePicks([]);
+  };
+  // The clip's start or end dragged in on the Video track: a cut from 0 to there, or from there to the end (live, one
+  // undo step). Dragged back out to the edge, the cut goes.
+  // A clip's edge dragged: its start in (or back out over what was cut before it), or its end. The stretch from the edge
+  // to where it's dropped is cut out; dragged back to where it was, the cut goes.
+  const trimEdge = (side: "start" | "end", edge: number, t: number) => {
+    const base = (dragBase.current ??= draft.edit);
+    const d = base.duration;
+    const clip = videoClips(base).find(([a, b]) => Math.abs((side === "start" ? a : b) - edge) < 0.001);
+    if (!clip) return;
+    const [a, b] = clip;
+    // The cut already beside that edge, if any: the edge may go back over it, as far as it goes.
+    const beside = base.trims.findIndex((x) => (side === "start" ? Math.abs(x.end - a) < 0.001 : Math.abs(x.start - b) < 0.001));
+    const limit = beside >= 0 ? (side === "start" ? base.trims[beside].start : base.trims[beside].end) : side === "start" ? a : b;
+    const at = side === "start" ? Math.min(b - 0.2, Math.max(limit, near(t, a))) : Math.max(a + 0.2, Math.min(limit, near(t, b)));
+    const others = base.trims.filter((_, i) => i !== beside);
+    const cut = side === "start" ? { start: limit, end: at } : { start: at, end: limit };
+    const next = cut.end - cut.start > 0.05 ? [...others, { ...cut, reason: "cut" as const }] : others;
+    setEdit(() => withTrims(base, parseTrims(next, d)), `trim-edge-${side}-${edge}`);
+  };
+  // Split: the video becomes two clips at a second (B: at the pointer's line, or the playhead), as Cardboard's.
+  const splitAt = (t: number) => {
+    const clip = videoClips(draft.edit).find(([a, b]) => t > a + 0.1 && t < b - 0.1);
+    if (!clip) return;
+    setEdit((e) => ({ ...e, splits: parseSplits([...(e.splits ?? []), ms(t)], e.duration) }));
+  };
+  // A click on the picture picks the clip under the playhead, as a click on Cardboard's canvas picks what's there (a
+  // caption has its own click). Playing, it pauses first.
+  const clickPicture = () => {
+    if (playing) video.current?.pause();
+    const clip = videoClips(draft.edit).find(([a, b]) => time >= a - 0.001 && time < b);
+    if (!clip) return;
+    skimHeld.current = null;
+    setMorePicks([]);
+    setTimelinePick({ kind: "clip", start: clip[0] });
+    setRange(null);
+  };
+  const clipOnScreen = timelinePick?.kind === "clip" && videoClips(draft.edit).some(([a, b]) => Math.abs(a - (timelinePick as { start: number }).start) < 0.001 && time >= a - 0.001 && time < b);
+  const openTab = (tab: Tab) => () => {
+    setLeftOpen(true);
+    setTab(tab);
+  };
+  const screenTools: { label: string; icon: LucideIcon; onClick: () => void; keys?: string; danger?: boolean }[] = [
+    // Split, then the clip from here on stays picked.
+    { label: "Split here", icon: Scissors, keys: "B", onClick: () => (splitAt(time), setTimelinePick({ kind: "clip", start: ms(time) })) },
+    { label: "Add caption", icon: Type, onClick: () => textActions.add(time) },
+    { label: "Effects", icon: Sparkles, onClick: openTab("Effects") },
+    { label: "Looks", icon: Palette, onClick: openTab("Looks") },
+    { label: "Transitions", icon: ArrowLeftRight, keys: "T", onClick: openTab("Transitions") },
+    { label: "B-roll", icon: Film, onClick: openTab("B-roll") },
+    { label: "Sound", icon: AudioLines, onClick: openTab("Audio") },
+    { label: "Ask AI", icon: MessageSquare, keys: "⌘/", onClick: () => focusAsk() },
+    { label: "Delete clip", icon: Trash2, keys: "Delete", danger: true, onClick: () => removePicked() },
+  ];
+  // The timeline's right-click menu, at the pointer's second: what can be done right there (Taibanaz, 4 Dec: "har ek
+  // cursor pe edit"), and for the piece or clip under it.
+  const timelineMenu = (t: number, item: TimelineItem | null): TimelineMenuItem[] => {
+    const go = (tab: Parameters<typeof setTab>[0]) => () => {
+      skimHeld.current = null;
+      video.current?.pause();
+      seek(t);
+      setLeftOpen(true);
+      setTab(tab);
+    };
+    const place = places.find((p) => Math.abs(p - t) < 0.4);
+    const canSplit = videoClips(draft.edit).some(([a, b]) => t > a + 0.1 && t < b - 0.1);
+    const piece: TimelineMenuItem[] = item
+      ? item.kind === "clip"
+        ? [
+            { label: "Delete this clip", keys: "Delete", danger: true, onSelect: () => (setEdit((e) => removeFrom(e, [item])), setTimelinePick(null)) },
+            { label: "Ask AI about this clip", keys: "⌘/", onSelect: () => (pick(item), focusAsk()) },
+            "-",
+          ]
+        : removable(item)
+          ? [
+              ...(item.kind !== "trim"
+                ? [
+                    { label: "Duplicate", keys: "⌘D", onSelect: () => setEdit((e) => pasteInto(e, copyOf(e, [item]), ms(Math.max(...copyOf(e, [item]).map(clipEnd))))) },
+                    { label: "Copy", keys: "⌘C", onSelect: () => (clipboard.current = copyOf(draft.edit, [item])) },
+                  ]
+                : []),
+              { label: item.kind === "trim" ? "Put this cut back" : "Delete", keys: "Delete", danger: true, onSelect: () => (setEdit((e) => removeFrom(e, [item])), setTimelinePick(null)) },
+              "-",
+            ]
+          : []
+      : [];
+    return [
+      ...piece,
+      ...(canSplit ? [{ label: "Split here", keys: "B", onSelect: () => splitAt(t) }] : []),
+      ...(clipboard.current.length ? [{ label: "Paste here", keys: "⌘V", onSelect: () => pasteClip(t) }] : []),
+      { label: "Add a caption here", onSelect: () => (skimHeld.current = null, textActions.add(t)) },
+      { label: "Add an effect here", onSelect: go("Effects") },
+      { label: "Add a sound here", onSelect: go("Audio") },
+      { label: "Add B-roll here", onSelect: go("B-roll") },
+      ...(place !== undefined ? [{ label: draft.edit.transitions.some((x) => Math.abs(x.at - place) < 0.001) ? "Edit the transition here" : "Add a transition here", keys: "T", onSelect: () => (setLeftOpen(true), setTab("Transitions"), draft.edit.transitions.some((x) => Math.abs(x.at - place) < 0.001) ? transitionActions.select(place) : transitionActions.put(place, "mix", true)) }] : []),
+      "-",
+      { label: "Ask AI about this moment", keys: "⌘/", onSelect: () => (skimHeld.current = null, video.current?.pause(), seek(t), focusAsk()) },
+    ];
   };
   const cutRange = () => {
     if (range && range[1] - range[0] >= 0.1) setTrims((t) => [...t, { start: ms(range[0]), end: ms(range[1]), reason: "cut" }]);
     setRange(null);
   };
+  // Delete: everything picked goes, as one undo step (B-roll, effects with their sounds, sounds; a cut is put back).
   const removePicked = () => {
-    const p = timelinePick;
-    if (p?.kind === "broll") brollActions.remove(p.index);
-    else if (p?.kind === "effect") effectActions.remove(p.index);
-    else if (p?.kind === "sound") soundActions.remove(p.index);
-    else if (p?.kind === "trim") trimActions.restore(p.index);
-    else return;
+    if (!picks.some(removable)) return;
+    setSelectedShot(null);
+    setEdit((e) => removeFrom(e, picks));
     setTimelinePick(null);
+    setMorePicks([]);
+  };
+  // ⌘C, ⌘X, ⌘V, ⌘D: what's picked copied (B-roll, effects with their sounds, sounds), pasted at the playhead, or
+  // duplicated right after itself. Kept for this editor only.
+  const clipboard = useRef<Clip[]>([]);
+  const copyPicked = () => {
+    const clip = copyOf(draft.edit, picks);
+    if (clip.length) clipboard.current = clip;
+    return clip.length > 0;
+  };
+  const pasteClip = (at: number) => clipboard.current.length && setEdit((e) => pasteInto(e, clipboard.current, ms(at)));
+  const duplicatePicked = () => {
+    const clip = copyOf(draft.edit, picks);
+    if (!clip.length) return;
+    setEdit((e) => pasteInto(e, clip, ms(Math.max(...clip.map(clipEnd)))));
   };
 
   // The keys, as a video editor's (the ? key lists them: shortcuts-dialog.tsx): Space plays, the arrows step a frame
@@ -739,6 +971,21 @@ export function ReelEditor({
         } else if (e.key === "/") {
           e.preventDefault();
           focusAsk();
+        } else if (e.key.toLowerCase() === "f") {
+          e.preventDefault();
+          setSearchOpen(true);
+        } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          // ⌘/Ctrl+← →: the start or the end.
+          e.preventDefault();
+          seek(e.key === "ArrowLeft" ? 0 : draft.edit.duration - 0.01);
+        } else if (e.key.toLowerCase() === "c" && !window.getSelection()?.toString()) {
+          if (copyPicked()) e.preventDefault();
+        } else if (e.key.toLowerCase() === "x") {
+          if (copyPicked()) (e.preventDefault(), removePicked());
+        } else if (e.key.toLowerCase() === "v") {
+          if (clipboard.current.length) (e.preventDefault(), pasteClip(time));
+        } else if (e.key.toLowerCase() === "d") {
+          if (picks.some(removable)) (e.preventDefault(), duplicatePicked());
         }
         return;
       }
@@ -759,6 +1006,21 @@ export function ReelEditor({
         setKeysOpen(true);
       } else if (e.key === "f" || e.key === "F") {
         toggleFull();
+      } else if ((e.key === "s" || e.key === "S") && e.shiftKey) {
+        // Shift+S: the pauses cut out (as Cardboard's "Remove silences").
+        trimActions.cutPauses();
+      } else if (e.key === "s" || e.key === "S") {
+        setSnap((on) => (writePrefs({ snap: !on }), !on));
+      } else if (e.key === "b" || e.key === "B") {
+        splitAt(hoverAt.current ?? time);
+      } else if (e.key === "t" || e.key === "T") {
+        // A transition on the cut nearest the playhead (within 1.5 s), as Cardboard's T; one already there is opened.
+        const at = places.reduce<number | null>((best, p) => (Math.abs(p - time) <= 1.5 && (best === null || Math.abs(p - time) < Math.abs(best - time)) ? p : best), null);
+        if (at === null) return;
+        setLeftOpen(true);
+        setTab("Transitions");
+        if (draft.edit.transitions.some((x) => Math.abs(x.at - at) < 0.001)) transitionActions.select(at);
+        else transitionActions.put(at, "mix", true);
       } else if (e.key === "Delete" || e.key === "Backspace") {
         if (range) cutRange();
         else if (timelinePick) removePicked();
@@ -767,6 +1029,7 @@ export function ReelEditor({
       } else if (e.key === "Escape") {
         setRange(null);
         setTimelinePick(null);
+        setMorePicks([]);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -814,8 +1077,8 @@ export function ReelEditor({
   // Captions the customer adds: at the playhead, typed on the video at once.
   const texts = draft.edit.texts ?? [];
   const textActions: TextActions = {
-    add: () => {
-      const at = Math.round(Math.min(Math.max(0, time), Math.max(0, draft.edit.duration - 0.6)) * 100) / 100;
+    add: (from) => {
+      const at = Math.round(Math.min(Math.max(0, from ?? time), Math.max(0, draft.edit.duration - 0.6)) * 100) / 100;
       const length = Math.round(Math.min(CAPTION_TEXT.length, draft.edit.duration - at) * 100) / 100;
       const list = [...texts, { at, length, text: "Your text" }].sort((a, b) => a.at - b.at);
       const n = list.findIndex((t) => t.at === at && t.text === "Your text");
@@ -886,7 +1149,16 @@ export function ReelEditor({
   }, []);
 
   // A piece picked on the timeline: go there and open what edits it (the tools' panel too, if it was hidden).
-  const pick = (item: TimelineItem) => {
+  const pick = (item: TimelineItem, add?: boolean) => {
+    // Picking moves the playhead for good (not back to where it was before the skimmer).
+    skimHeld.current = null;
+    // Shift or ⌘/Ctrl: added to the pick (or taken out), nothing else opens.
+    if (add && timelinePick && removable(item) && removable(timelinePick)) {
+      if (JSON.stringify(item) === JSON.stringify(timelinePick)) return;
+      setMorePicks((m) => (m.some((x) => JSON.stringify(x) === JSON.stringify(item)) ? m.filter((x) => JSON.stringify(x) !== JSON.stringify(item)) : [...m, item]));
+      return;
+    }
+    setMorePicks([]);
     setTimelinePick(item);
     setRange(null);
     setLeftOpen(true);
@@ -909,6 +1181,8 @@ export function ReelEditor({
       setTab("Effects");
     } else if (item.kind === "music") {
       setTab("Audio");
+    } else if (item.kind === "clip") {
+      // A clip of the video: the timeline has moved the playhead into it; Delete cuts it out, its edges trim it.
     } else {
       seek(Math.max(0, draft.edit.sounds[item.index].at - 0.6));
       setTab("Audio");
@@ -928,6 +1202,10 @@ export function ReelEditor({
     if (inline && "line" in inline) return { label: `Line: “${quote(inline.original)}”`, ai: `the caption line of words ${inline.line[0]}-${inline.line[inline.line.length - 1]} ("${inline.original}")` };
     if (inline) return { label: "Hook title", ai: "the hook title" };
     if (range) return { label: `${clock(cutAt.toCut(range[0]))}–${clock(cutAt.toCut(range[1]))}`, ai: `the stretch from ${cutSeconds(range[0])} to ${cutSeconds(range[1])}` };
+    if (p?.kind === "clip") {
+      const end = videoClips(draft.edit).find(([a]) => Math.abs(a - p.start) < 0.001)?.[1] ?? p.start;
+      return { label: `Clip ${clock(cutAt.toCut(p.start))}–${clock(cutAt.toCut(end))}`, ai: `the clip of the video from ${cutSeconds(p.start)} to ${cutSeconds(end)}` };
+    }
     if (p?.kind === "line") return { label: `Line: “${quote(lineText(p.word))}”`, ai: `the caption line starting at word ${p.word} ("${lineText(p.word)}")` };
     if (p?.kind === "zoom") return { label: `Punch-in on “${quote(wordText(p.word))}”`, ai: `the punch-in on word ${p.word} "${wordText(p.word)}"` };
     if (p?.kind === "emoji") return { label: `Emoji on “${quote(wordText(p.word))}”`, ai: `the emoji on word ${p.word} "${wordText(p.word)}"` };
@@ -992,7 +1270,7 @@ export function ReelEditor({
     steps.current.set(step, { before, after });
     return { step, changes: describeChanges(before, after) };
   };
-  const ask = async (message: string, approve?: { plan: AgentPlan; at: ChatMessage }) => {
+  const ask = async (message: string, approve?: { plan: AgentPlan; at: ChatMessage }, images: string[] = []) => {
     // The chat so far goes with it (the latest messages; failed ones left out; plans as their steps), so "it", "more",
     // "step 2" and "undo that" make sense. Answers that changed something carry their number (for undo_answer).
     const said = chat.filter((m) => !m.failed).map((m) => ({ from: m.from, text: m.plan ? planText(m.plan.plan) : m.text, ...(m.step !== undefined ? { answer: m.step, undone: !undoable.has(m.step) } : {}) }));
@@ -1001,23 +1279,30 @@ export function ReelEditor({
     const lang = approve?.at.lang ?? chatLang(message);
     const t = CHAT_WORDS[lang];
     // A new message replaces a plan still waiting: the agent plans again from it.
-    if (!approve) setChat((c) => [...c.map((m) => (m.plan?.state === "open" ? { ...m, plan: { ...m.plan, state: "cancelled" as const } } : m)), { from: "you", text: message, lang }]);
+    if (!approve) setChat((c) => [...c.map((m) => (m.plan?.state === "open" ? { ...m, plan: { ...m.plan, state: "cancelled" as const } } : m)), { from: "you", text: message, lang, checkpoint: history.present, ...(images.length ? { images } : {}) }]);
     else setChat((c) => c.map((m) => (m === approve.at ? { ...m, plan: { ...m.plan!, state: "approved" as const } } : m)));
     const started = Date.now();
     const words = history.present.edit.words.length;
     // What it sees: frames spread over the video as it plays, and the playhead's (not again for a plan approved).
-    const frames = approve ? [] : framesForAsk(lookFrames.current, cutAt, trims, { at: viewTime, image: video.current ? grabFrame(video.current) : null });
-    const looked = [t.at(clock(viewTime)), ...(selection ? [selection.label] : []), ...(frames.length ? [t.frames(frames.length)] : []), words ? t.captionWords(words) : t.noCaptions];
+    // Then the pictures attached to the message, to match ("make it like this").
+    const frames = approve ? [] : [...framesForAsk(lookFrames.current, cutAt, trims, { at: viewTime, image: video.current ? grabFrame(video.current) : null }), ...images.map((image) => ({ at: 0, image, reference: true }))];
+    const looked = [t.at(clock(viewTime)), ...(selection ? [selection.label] : []), ...(frames.length > images.length ? [t.frames(frames.length - images.length)] : []), ...(images.length ? [t.references(images.length)] : []), words ? t.captionWords(words) : t.noCaptions];
     const done: WorkStep[] = approve ? [{ title: t.approved, items: approve.plan.steps.map((s) => s.what) }] : [{ title: t.read, items: [quoted(message)] }, { title: t.looked, items: looked }];
     // Live while it works, as Claude's and Cardboard's chats show it.
     setLive([...done, { title: approve ? t.running : t.planning, status: "active" }, ...(approve ? [] : [{ title: t.making, status: "pending" as const }])]);
+    const abort = new AbortController();
+    running.current = { abort, plan: approve?.at.plan?.plan ?? null };
     const res = await fetch(localAsk ? "/api/local/agent" : `/api/reels/${jobId}/agent`, {
       method: "POST",
+      signal: abort.signal,
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ message, time, draft: history.present, selection: selection?.ai, history: said.slice(-CHAT_HISTORY.turns), frames, engine, smallEdits, ...(approve ? { approve: approve.plan } : {}) }),
     }).catch(() => null);
-    type Answer = { kind?: "done" | "plan" | "ask"; reply?: string; plan?: AgentPlan; question?: string; options?: string[]; ops?: ChatOp[]; trace?: string[]; error?: string };
+    type Answer = { kind?: "done" | "plan" | "ask"; reply?: string; plan?: AgentPlan; question?: string; options?: string[]; ops?: ChatOp[]; trace?: string[]; checked?: { asked: string; done: boolean; note: string }[]; error?: string };
     const body = res ? ((await res.json().catch(() => ({}))) as Answer) : { error: "You're offline. Try again in a moment." };
+    // Stopped: its answer, if one still comes, is dropped, so nothing changes (Stop has already said so).
+    if (abort.signal.aborted) return;
+    running.current = null;
     setAsking(false);
     setLive(null);
     if (!res?.ok || !body.kind) {
@@ -1028,7 +1313,12 @@ export function ReelEditor({
     const made = body.ops?.length ? applyAnswer(body.ops) : null;
     const work = {
       ms: Date.now() - started,
-      steps: [...done, ...(body.trace?.length ? [{ title: t.did, items: body.trace }] : []), ...(made?.changes.length ? [{ title: t.made }] : body.kind === "done" ? [{ title: t.nothing }] : [])],
+      steps: [
+        ...done,
+        ...(body.trace?.length ? [{ title: t.did, items: body.trace }] : []),
+        // Each part of the request, checked against the reel after the changes (✓ done, ✗ not, with why).
+        ...(body.checked?.length ? [{ title: t.review, items: body.checked.map((c) => `${c.done ? "✓" : "✗"} ${c.asked}${c.note ? `: ${c.note}` : ""}`) }] : []),
+        ...(made?.changes.length ? [{ title: t.made }] : body.kind === "done" ? [{ title: t.nothing }] : [])],
     };
     const answer: ChatMessage = { from: "ai", text: "", work, lang, ...(made ? { changes: made.changes, step: made.step } : {}) };
     if (body.kind === "plan" && body.plan) answer.plan = { plan: body.plan, state: "open", request: message };
@@ -1036,6 +1326,35 @@ export function ReelEditor({
     answer.text = (body.kind === "ask" ? body.question : body.reply) || (made ? "Done." : "");
     setChat((c) => [...c, answer]);
   };
+  /** Stop: the request under way is dropped (nothing changes); a plan being made goes back to waiting for approval. */
+  const stopAsking = () => {
+    const run = running.current;
+    if (!run) return;
+    run.abort.abort();
+    running.current = null;
+    setAsking(false);
+    setLive(null);
+    const lang = [...chat].reverse().find((m) => m.from === "you")?.lang ?? "en";
+    setChat((c) => [...c.map((m) => (m.plan && run.plan && m.plan.plan === run.plan ? { ...m, plan: { ...m.plan, state: "open" as const } } : m)), { from: "ai", text: CHAT_WORDS[lang].stopped, lang }]);
+  };
+  // Checkpoints: each message keeps the video as it was when sent; "Restore to here" puts it back, as one undo step.
+  const restorable = useMemo(() => {
+    const now = JSON.stringify(draft);
+    return new Set(chat.filter((m) => m.checkpoint && m.checkpoint !== draft && JSON.stringify(m.checkpoint) !== now));
+  }, [chat, draft]);
+  const restoreTo = (m: ChatMessage) => {
+    if (!m.checkpoint || asking) return;
+    update(() => m.checkpoint as Draft);
+    setChat((c) => [...c, { from: "ai", text: CHAT_WORDS[m.lang ?? "en"].restored, lang: m.lang }]);
+  };
+  // The next queued message goes once the agent is free (one at a time, in the order sent).
+  useEffect(() => {
+    if (asking || !queued.length) return;
+    const [next, ...rest] = queued;
+    setQueued(rest);
+    void ask(next.text, undefined, next.images);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ask reads the latest chat and draft when it runs
+  }, [asking, queued]);
   // The agent's settings under the box, in the language of the latest message.
   const askWords = CHAT_WORDS[[...chat].reverse().find((m) => m.from === "you")?.lang ?? "en"];
   const approvePlan = (m: ChatMessage, kept: number[]) => {
@@ -1164,6 +1483,19 @@ export function ReelEditor({
       </div>
       <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} onExport={() => void exportVideo()} watermark={watermark} until={until} />
       <ShortcutsDialog open={keysOpen} onClose={() => setKeysOpen(false)} />
+      {searchOpen && (
+        <div className="fixed left-1/2 top-14 z-50 -translate-x-1/2">
+          <TranscriptSearch
+            words={draft.edit.words.map((w) => ({ text: w.text, start: w.start, cut: draft.edit.trims.some((t) => w.start >= t.start && w.start < t.end) }))}
+            at={(t) => clock(cutAt.toCut(t))}
+            onJump={(t) => {
+              video.current?.pause();
+              seek(t + 0.01);
+            }}
+            onClose={() => setSearchOpen(false)}
+          />
+        </div>
+      )}
       {notice && <div className="mb-3 shrink-0 space-y-2 lg:mb-0 lg:border-b lg:border-editor-line lg:px-3 lg:py-2">{notice}</div>}
       {(error || exportState) && (
         <p className={cn("mb-4 rounded-md border px-3 py-2 text-[13px] lg:m-2", error || exportState?.status === "failed" ? "border-red-500/40 text-red-900" : "border-gray-alpha-400 text-gray-1000")} role="status">
@@ -1220,7 +1552,8 @@ export function ReelEditor({
                 preload="auto"
                 className="absolute inset-0 size-full object-cover"
                 muted={!ownSound}
-                onClick={toggle}
+                onClick={clickPicture}
+                onDoubleClick={toggle}
                 onPlay={() => setPlaying(true)}
                 onPause={() => setPlaying(false)}
                 onEnded={() => setPlaying(false)}
@@ -1273,8 +1606,21 @@ export function ReelEditor({
                 </button>
               </div>
             )}
-            {/* Nothing over the video, as Cardboard's: play is in the timeline's header (and Space, or a click on the
-                video); captions are edited with a click on them. */}
+            {/* The clip picked on the screen (a click on the picture), as Cardboard's canvas: outlined, with what can be done
+                to it right there. Play is Space, the timeline's button, or a double-click on the picture. */}
+            {clipOnScreen && !playing && !inline && (
+              <>
+                <div className="pointer-events-none absolute inset-0 z-20 rounded-[inherit] ring-2 ring-inset ring-brand" aria-hidden />
+                <div role="toolbar" aria-label="This clip" className="absolute left-1/2 top-2 z-30 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-lg border border-white/10 bg-[#16181d]/95 p-1 text-[12px] text-white shadow-xl backdrop-blur [scrollbar-width:none]">
+                  {screenTools.map((t) => (
+                    <button key={t.label} type="button" onClick={t.onClick} title={t.keys ? `${t.label}  ${t.keys}` : t.label} className={cn("flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 hover:bg-white/10", t.danger && "text-red-300")}>
+                      <t.icon className="size-3.5" />
+                      <span className="hidden xl:inline">{t.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
           {inline && "line" in inline && (
             <InlineEditor key={`l${inline.line[0]}`} label="Caption line" value={inline.value} maxLength={120} onChange={(value) => setInline({ ...inline, value })} onDone={() => closeInline()} onCancel={() => closeInline(true)} className={barWidth} />
@@ -1533,7 +1879,13 @@ export function ReelEditor({
                 messages={chat}
                 busy={asking}
                 live={live}
-                onSend={(m) => (setAsked(undefined), void ask(m))}
+                onSend={(m, images) => (setAsked(undefined), asking ? setQueued((q) => [...q, { text: m, images }].slice(0, 5)) : void ask(m, undefined, images))}
+                onStop={stopAsking}
+                queued={queued.map((q) => q.text)}
+                attach
+                onUnqueue={(i) => setQueued((q) => q.filter((_, j) => j !== i))}
+                onRestore={restoreTo}
+                canRestore={(m) => restorable.has(m)}
                 onUndo={undoAnswer}
                 canUndo={(m) => m.step !== undefined && undoable.has(m.step)}
                 draft={asked}
@@ -1594,14 +1946,21 @@ export function ReelEditor({
             windows={windows}
             broll={brollSpans}
             joints={joints}
-            time={time}
+            time={skimHeld.current ?? time}
             duration={draft.edit.duration}
             showEmojis={draft.options.emojis && !behind}
             showZooms={draft.options.zooms}
             showSounds={draft.options.sfx}
             selected={timelinePick}
+            alsoSelected={morePicks}
             range={range}
-            onSeek={seek}
+            onAskRange={canAsk ? focusAsk : undefined}
+            onSeek={seekFromTimeline}
+            onSkim={skim}
+            onTrimEdge={trimEdge}
+            onTrimEnd={() => (dragBase.current = null)}
+            onSplit={splitAt}
+            menu={timelineMenu}
             onPick={pick}
             onDrag={dragPiece}
             onDragEnd={endDrag}
@@ -1626,6 +1985,7 @@ export function ReelEditor({
               onSnap: () => setSnap((on) => (writePrefs({ snap: !on }), !on)),
               full,
               onFull: toggleFull,
+              onSplit: () => splitAt(time),
             }}
           />
         </div>

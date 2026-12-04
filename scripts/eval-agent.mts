@@ -156,6 +156,7 @@ for (const c of cases) {
   console.log(`\n${ok ? "✓" : "✗"} ${c.id}: "${c.message}" → ${first.kind}${first.kind === "plan" ? ` (${first.plan.steps.length} steps)` : ""}, ${first.trace.length + (last === first ? 0 : last.trace.length)} steps, ${usage.input}+${usage.output} tokens`);
   for (const [name, pass, got] of results) if (!pass) console.log(`    ✗ ${name}${got !== undefined ? ` (got ${got})` : ""}`);
   console.log(`    reply: ${(last.kind === "ask" ? last.question : last.reply).slice(0, 160)}`);
+  if (last.kind === "done" && last.checked?.length) console.log(`    checked: ${last.checked.map((x) => `${x.done ? "✓" : "✗"} ${x.asked}${x.note ? ` (${x.note})` : ""}`).join(" | ")}`);
 }
 const cost = price ? (totals.input * price[0] + totals.output * price[1]) / 1e6 : null;
 console.log(`\n${totals.passed}/${totals.cases} requests passed on ${engine}. ${totals.input.toLocaleString("en-US")} input + ${totals.output.toLocaleString("en-US")} output tokens${cost !== null ? `, $${cost.toFixed(2)} at list price` : ""}.`);

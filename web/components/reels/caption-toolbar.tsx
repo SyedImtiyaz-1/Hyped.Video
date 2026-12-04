@@ -2,6 +2,7 @@
 // The captions' toolbar on the video, as Cardboard's canvas toolbar works (Taibanaz, 3 Dec 2026): click a caption and
 // the controls come to the words: font, size, text and highlight colours, shadow, the switch that puts the words behind
 // the speaker, and a way to the templates. A reel's captions share one look, so every change restyles them all.
+import { EyeDropperButton } from "./eye-dropper";
 import { ChevronDown, LayoutTemplate, Minus, Pencil, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { CAPTION_FONTS, resolveLook, type CaptionFont, type CaptionPosition, type ReelLookChanges, type ReelStyle } from "@launchreel/core/captions";
@@ -59,6 +60,14 @@ function ColorPop({ label, value, options, onPick }: { label: string; value: str
             <input type="color" value={value} onChange={(e) => onPick(e.target.value.toUpperCase())} className="absolute inset-0 size-full cursor-pointer opacity-0" aria-label={`${label}: any colour`} />
             <span className="flex size-full items-center justify-center text-[13px] leading-none text-white/70">+</span>
           </label>
+          <EyeDropperButton
+            label={label}
+            onPick={(hex) => {
+              onPick(hex);
+              setOpen(false);
+            }}
+            className="border-white/20 text-white/70 hover:text-white"
+          />
         </div>
       )}
     </div>

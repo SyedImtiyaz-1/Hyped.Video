@@ -224,27 +224,36 @@ export function chatMessages(context: string, message: string, history: unknown 
     {
       role: "user",
       content: seen.length
-        ? [{ type: "text", text }, ...seen.flatMap((f) => [{ type: "text" as const, text: `Frame at ${f.at.toFixed(1)}s${f.playhead ? " (the playhead)" : ""}:` }, { type: "image_url" as const, image_url: { url: f.image, detail: "low" as const } }])]
+        ? [{ type: "text", text }, ...seen.flatMap((f) => [{ type: "text" as const, text: frameLabel(f) }, { type: "image_url" as const, image_url: { url: f.image, detail: "low" as const } }])]
         : text,
     },
   ];
 }
 
 /** A frame of the video for the assistant to look at: a small JPEG (a data URL), at a second on the video as it plays. */
-export type ChatFrame = { at: number; image: string; playhead?: boolean };
+/**
+ * A picture with a request: a frame of the video (at a second as it plays; `playhead` for the one under it), or a
+ * `reference` the creator attached ("make it like this": a screenshot of a look, a caption, a thumbnail), not from the
+ * video, its `at` 0.
+ */
+export type ChatFrame = { at: number; image: string; playhead?: boolean; reference?: boolean };
+/** How a picture is introduced to the model. */
+export const frameLabel = (f: ChatFrame) => (f.reference ? "A reference picture the creator attached (not from this video; when they ask for something like it, copy what they point at: colours, fonts, placement, size, mood):" : `Frame at ${f.at.toFixed(1)}s${f.playhead ? " (the playhead)" : ""}:`);
 type ChatModelContent = string | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail: "low" } })[];
 export type ChatModelMessage = { role: "system" | "user" | "assistant"; content: ChatModelContent };
-/** At most this many frames a message, each at most this long as a data URL (about 90 KB of JPEG). */
-export const CHAT_FRAMES = { max: 9, chars: 120_000 } as const;
+/** At most this many frames a message (and references among them), each at most this long as a data URL (about 90 KB of JPEG). */
+export const CHAT_FRAMES = { max: 11, references: 2, chars: 120_000 } as const;
 
 /** The frames, checked: JPEG or PNG data URLs, not too big, at a second, in time order, CHAT_FRAMES.max at most. */
 export function cleanChatFrames(value: unknown): ChatFrame[] {
   if (!Array.isArray(value)) return [];
   return value
     .filter((f): f is ChatFrame => Boolean(f) && typeof f === "object" && typeof f.at === "number" && Number.isFinite(f.at) && f.at >= 0 && typeof f.image === "string" && f.image.length <= CHAT_FRAMES.chars && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(f.image))
-    .slice(0, CHAT_FRAMES.max)
-    .map((f) => ({ at: Math.round(f.at * 10) / 10, image: f.image, ...(f.playhead === true ? { playhead: true } : {}) }))
-    .sort((a, b) => a.at - b.at);
+    .map((f) => ({ at: f.reference === true ? 0 : Math.round(f.at * 10) / 10, image: f.image, ...(f.playhead === true && f.reference !== true ? { playhead: true } : {}), ...(f.reference === true ? { reference: true } : {}) }))
+    // The video's frames in time order, then the creator's references (two at most).
+    .sort((a, b) => Number(Boolean(a.reference)) - Number(Boolean(b.reference)) || a.at - b.at)
+    .filter((f, i, all) => !f.reference || all.slice(0, i).filter((x) => x.reference).length < CHAT_FRAMES.references)
+    .slice(-CHAT_FRAMES.max);
 }
 
 const t2 = (t: number) => `${t.toFixed(1)}s`;

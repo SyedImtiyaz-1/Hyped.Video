@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 
 /** The editor's keys, as the editor handles them (reel-editor.tsx and the timeline). `mod`: ⌘ on a Mac, Ctrl elsewhere. */
 const KEYS = (mod: string): [string[], string][] => [
-  [["Space"], "Play or pause"],
+  [["Space"], "Play or pause (or double-click the picture)"],
+  [["Click", "picture"], "Pick the clip on screen, with its tools over it"],
   [["F"], "Full screen preview (Esc leaves it)"],
   [["←", "→"], "One frame back or forward"],
   [["Shift", "← →"], "One second back or forward"],
@@ -15,6 +16,20 @@ const KEYS = (mod: string): [string[], string][] => [
   [[mod, "/"], "Ask AI"],
   [["["], "Hide or show the tools panel"],
   [["]"], "Hide or show Ask AI"],
+  [[mod, "F"], "Find what was said"],
+  [["B"], "Split the video at the pointer's line (or the playhead)"],
+  [["Right-click"], "On the timeline: what you can do right there"],
+  [["Drag", "ruler"], "Mark a stretch (to cut out or for Ask AI)"],
+  [[mod, "← →"], "To the start or the end"],
+  [["Shift", "S"], "Cut out the pauses"],
+  [["S"], "Snapping on or off"],
+  [["T"], "A transition on the cut nearest the playhead"],
+  [["Shift", "Click"], "Pick more pieces on the timeline"],
+  [[mod, "C"], "Copy what's picked"],
+  [[mod, "X"], "Cut what's picked (copy, then remove)"],
+  [[mod, "V"], "Paste at the playhead"],
+  [[mod, "D"], "Duplicate what's picked, right after it"],
+  [["Alt", "Drag"], "Drag a copy, leaving the piece where it was"],
   [["Delete"], "Remove what's picked on the timeline, or cut the selected stretch"],
   [["Esc"], "Let go of the selection"],
   [[mod, "Scroll"], "Zoom the timeline around the pointer"],
@@ -40,7 +55,7 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
       onClose={onClose}
       onClick={(e) => e.target === e.currentTarget && onClose()}
       aria-labelledby="shortcuts-title"
-      className="m-auto w-[min(460px,calc(100vw-2rem))] rounded-2xl border border-gray-alpha-400 bg-background-100 p-0 text-gray-1000 shadow-2xl backdrop:bg-black/70"
+      className="m-auto max-h-[85dvh] w-[min(460px,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-gray-alpha-400 bg-background-100 p-0 text-gray-1000 shadow-2xl backdrop:bg-black/70"
     >
       <div className="p-5">
         <div className="mb-3 flex items-center justify-between gap-3">

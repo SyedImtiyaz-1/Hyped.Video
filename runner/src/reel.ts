@@ -485,6 +485,7 @@ function autoEdit(words: Word[], lines: CaptionLine[], plan: Plan, options: Reel
     broll: [],
     transitions: [],
     texts: [],
+    splits: [],
   };
 }
 

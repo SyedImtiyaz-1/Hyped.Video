@@ -6,6 +6,7 @@
 // skip the plan when the creator allows it ("Just do small edits"). The changes are the chat edit's own (ChatOp), checked
 // by parseChatOps and made by applyChatOps, so the editor applies an agent's run exactly as it applies a chat answer.
 // Either model drives it: OpenAI's (the default) or Claude (agent-models.ts); this file is the same for both.
+import { chatLang, REPLY_IN } from "./chat-lang";
 import { CHAT_CHANGES, CHAT_SCHEMA, applyChatOps, chatContext, MAX_CHAT_OPS, parseChatOps, type ChatDraft, type ChatFrame, type ChatOp } from "./reel-chat";
 import { CAPTION_FONTS, resolveLook, type CaptionFont } from "./captions";
 import { REEL_PLAN_MODEL, type VideoSource } from "./reel";
@@ -68,7 +69,7 @@ export type AgentTurn = {
 
 // ---- Tools ----
 
-export type AgentToolName = "get_edit" | "get_transcript" | "find_moments" | "check" | "make_changes" | "propose_plan" | "ask" | "finish";
+export type AgentToolName = "get_edit" | "get_transcript" | "find_moments" | "check" | "make_changes" | "propose_plan" | "ask" | "finish" | "report";
 /** A tool as both engines declare it: a name, what it's for, and a JSON schema for its input (strict-mode ready). */
 export type AgentTool = { name: AgentToolName; description: string; schema: Record<string, unknown> };
 
@@ -101,11 +102,17 @@ const TOOLS: Record<AgentToolName, AgentTool> = {
   },
   ask: { name: "ask", description: "Ask the creator one short question, with 2 to 4 short answers to pick from, only when the request can be read two ways that would change the video differently. Ends your turn.", schema: object({ question: { type: "string" }, options: { type: "array", items: { type: "string" } } }) },
   finish: { name: "finish", description: "Your closing message to the creator, in their language: 1 to 3 sentences on what you did, anything you couldn't do and why, and at most one idea worth trying next. Ends your turn.", schema: object({ reply: { type: "string" } }) },
+  report: {
+    name: "report",
+    description:
+      "After changes are made: every part of the creator's request (in their words, short), whether the reel now does it (read from the reel, not from what you meant to do), and a note when it isn't done or was done differently; then your closing message, in their language, 1 to 3 sentences (what changed, and what couldn't be done; don't mention the check when it found nothing). Fix what you can with make_changes before calling it. Ends your turn.",
+    schema: object({ parts: { type: "array", items: object({ asked: { type: "string" }, done: { type: "boolean" }, note: { type: "string" } }) }, reply: { type: "string" } }),
+  },
 };
 
 /** The tools for a phase: planning reads, plans, asks or makes a small edit; fixing reads, checks, changes and finishes. */
 export function agentTools(phase: AgentPhase): AgentTool[] {
-  const names: AgentToolName[] = phase === "plan" ? ["get_edit", "get_transcript", "find_moments", "check", "make_changes", "propose_plan", "ask", "finish"] : ["get_edit", "get_transcript", "check", "make_changes", "finish"];
+  const names: AgentToolName[] = phase === "plan" ? ["get_edit", "get_transcript", "find_moments", "check", "make_changes", "propose_plan", "ask", "finish"] : ["get_edit", "get_transcript", "find_moments", "check", "make_changes", "report"];
   return names.map((n) => TOOLS[n]);
 }
 
@@ -153,7 +160,8 @@ export const AGENT_SYSTEM = [
   "2. Plan. Call propose_plan: a one-line summary, then numbered steps in plain words, one step per idea, each saying what it changes and where (seconds as the video plays now, and the words it covers), with its changes. Keep it short: the creator reads it on a phone. Seconds in a plan are always on the video as it plays now, before the plan's own cuts: the editor makes the cuts after everything else, so every second stays right. For an effect or a transition on the cuts the plan itself makes, use effect_at_cuts or transitions_at_cuts (made after the cuts).",
   "   - Skip the plan only when the request says small edits are allowed and it needs 3 changes or fewer, with no cuts and no B-roll: then call make_changes, then finish.",
   "   - A question about the video (what's in it, how long, what a setting is) needs no changes: answer it with finish.",
-  "3. After approval (you'll be told the plan was made, with the check's result): fix only what the check found or what's clearly wrong, with make_changes, at most 2 rounds, then finish. Do only what was approved; change nothing else.",
+  "3. After approval (you'll be told the plan was made, with the check's result): fix only what the check found or what's clearly wrong, with make_changes, at most 2 rounds. Do only what was approved; change nothing else.",
+  "   CHECK YOUR WORK (after any changes, approved or small): you'll get the reel as it is now. Split the creator's request into its parts (every thing they asked for: each word to change, colour, place, second, size, sound) and check each one against the reel now, field by field: the exact colour, the exact second, the exact words, the place. A part that didn't land, landed somewhere else or only half: make it right with make_changes. Then call report with every part and whether the reel now does it. Never mark a part done that the reel doesn't show; never change what wasn't asked.",
   "4. Finish: 1 to 3 sentences saying what you did, anything you couldn't do and why, and at most one idea worth trying next. Never list tool names, step numbers, word numbers or settings the creator didn't ask about.",
   "EDITING JUDGEMENT",
   "- \"Make it pop\", \"make it viral\", \"like MrBeast\" or \"like Hormozi\" means you choose: a matching caption template, a strong hook in the first 2 seconds, punch-ins on key words, effects or transitions on the cuts, and music. Plan it; they approve it.",
@@ -174,6 +182,7 @@ export const AGENT_SYSTEM = [
   "- Words in the same voice as the video's own lines: as short, the same language, the same casing.",
   "- With no frames, keep the captions' current look and don't mention frames.",
   "- Say in your closing message what you matched (\"same white serif, top centre, like the video's titles\"). If no frame shows the moment asked about, say what you assumed.",
+  "A REFERENCE PICTURE (\"make it like this\", \"is jaisa\"): the creator may attach one or two pictures that aren't from this video. Read what they point at (a caption's font kind, weight, case, colours, box or outline, size and place; a colour grade; grain or bars) and copy it with the same changes as for drawn text (caption_look, caption_layout, a caption template, look and picture for colour). Copy only the parts they asked about, or the whole look when they say \"like this\". In your plan or closing message, say what you copied and anything in the picture you can't copy yet.",
   "WHAT YOU CAN'T DO YET (say so plainly, and offer the closest thing you can): cut by seconds that aren't words (cut the words there instead), reorder parts, a different caption look for some of the words or for one added caption (added captions all share the captions' look), crop or reframe, camera moves, speed changes or freeze frames, the creator's own clips on other tracks, volume or ducking by range, colour for only part of the video, new footage of the person, or changing what they said aloud.",
   "UNDO: \"undo\", \"go back\", \"wapas karo\" or \"pehle jaisa\" means undo_answer for the answer meant (the latest one that changed it, or the latest answer if they just say undo), with make_changes. Never rebuild old settings by hand.",
   "LIMITS: you never export, publish, spend credits or change the creator's account; exporting is their button. At most 30 tool calls a request: if a request needs more, do the most important part, then say what's left. If a request is truly ambiguous (two readings that would change the video differently), call ask with 2 to 4 short options before planning; otherwise decide, and say what you assumed in the plan.",
@@ -183,20 +192,37 @@ export const AGENT_SYSTEM = [
   CHAT_CHANGES,
 ].join("\n");
 
+/** Which language the reply takes: the creator's own words in this message (not the text they want on the video). */
+// Decided here from the message's words (as the editor labels its steps), not left to the model: a short ask such as
+// "exposure +20" was answered in Hinglish (4 Dec).
+const REPLY_LANGUAGE = (message: string) => `reply, plan and report in ${REPLY_IN[chatLang(message)]}, the language of this message`;
+
 /** The first message of a request: the reel as it is now, the chat so far, whether small edits may skip the plan, and the ask. */
 export function agentBrief(input: { context: string; message: string; smallEdits: boolean }): string {
-  return [input.context.slice(0, 60_000), "", `Small edits allowed without a plan: ${input.smallEdits ? "yes" : "no"}.`, `The creator asks (reply in the language of the creator's own words in this message: any Hindi words in Latin letters such as karo, lagao, mein, ek, aur make it Hinglish, and Hinglish gets Hinglish; otherwise English gets English. The text they want shown on the video doesn't count): ${input.message.slice(0, 1000)}`].join("\n");
+  return [input.context.slice(0, 60_000), "", `Small edits allowed without a plan: ${input.smallEdits ? "yes" : "no"}.`, `The creator asks (${REPLY_LANGUAGE(input.message)}): ${input.message.slice(0, 1000)}`].join("\n");
 }
 
 /** The message that starts the fixing round once an approved plan is made. */
 export function agentAfterPlan(input: { message: string; plan: AgentPlan; made: string[]; left: string[]; issues: string[] }): string {
   return [
-    `The creator asked: ${input.message.slice(0, 1000)}`,
+    `The creator asked (${REPLY_LANGUAGE(input.message)}): ${input.message.slice(0, 1000)}`,
     `They approved these steps, and they're made: ${input.plan.steps.map((s, i) => `${i + 1}. ${s.what} (${s.where})`).join(" ")}`,
     `Changes made: ${input.made.join("; ") || "none"}.`,
     ...(input.left.length ? [`Left out: ${input.left.join("; ")}.`] : []),
     `Check: ${input.issues.length ? input.issues.join(" ") : "no problems found."}`,
-    input.issues.length ? "Fix what the check found with make_changes if it can be fixed, then finish." : "Call finish with your closing message.",
+    `${input.issues.length ? "Fix what the check found with make_changes if it can be fixed. Then c" : "C"}heck every part of the request and the approved steps against the reel now (below), make right any part that didn't land, and call report.`,
+  ].join("\n");
+}
+
+/** The message that checks a small edit made without a plan: the request, what was made, and the reel now. */
+export function agentReview(input: { message: string; made: string[]; left: string[]; issues: string[]; reply: string }): string {
+  return [
+    `The creator asked (${REPLY_LANGUAGE(input.message)}): ${input.message.slice(0, 1000)}`,
+    `Changes you made: ${input.made.join("; ") || "none"}.`,
+    ...(input.left.length ? [`Left out: ${input.left.join("; ")}.`] : []),
+    `Check: ${input.issues.length ? input.issues.join(" ") : "no problems found."}`,
+    `Your draft closing message: ${input.reply.slice(0, 600) || "(none)"}`,
+    "Check every part of the request against the reel now (below), field by field. Make right any part that didn't land with make_changes (small fixes only), then call report; its reply is the closing message, in the creator's language (keep the draft's words when nothing changed).",
   ].join("\n");
 }
 
@@ -249,6 +275,8 @@ export type AgentState = {
   /** The playhead, on the recording's clock. */
   playhead: number;
   smallEdits: boolean;
+  /** Checking a small edit made without a plan: its fixes must be small edits too. */
+  small?: boolean;
   /** Changes made in this request, in order (what the editor will apply). */
   made: ChatOp[];
   /** What was left out, and why (for the reply). */
@@ -258,7 +286,9 @@ export type AgentState = {
 };
 
 /** How a request ends: a plan to approve, a question, or a closing message. */
-export type AgentEnd = { kind: "plan"; plan: AgentPlan; reply: string } | { kind: "ask"; question: string; options: string[] } | { kind: "finish"; reply: string };
+export type AgentEnd = { kind: "plan"; plan: AgentPlan; reply: string } | { kind: "ask"; question: string; options: string[] } | { kind: "finish"; reply: string; checked?: AgentCheck[] };
+/** One part of the creator's request, checked against the reel after the changes (the agent's report). */
+export type AgentCheck = { asked: string; done: boolean; note: string };
 
 /** B-roll found for changes that need stock footage (the server searches; locally there's none). */
 export type FindFootage = (ops: ChatOp[], draft: ChatDraft) => Promise<{ ops: ChatOp[]; missing: string[] }>;
@@ -318,6 +348,7 @@ export async function runAgentTool(name: string, input: unknown, state: AgentSta
       const dropped = raw.length - ops.length;
       if (!ops.length) return { content: `None of those changes could be made${raw.length ? " (wrong fields, words or seconds outside the video)" : ""}. Read the reel again and try once more, or say what you couldn't do.`, error: true };
       if (state.phase === "plan" && (!state.smallEdits || !isSmallEdit(ops))) return { content: "This needs the creator's approval first: call propose_plan with these changes in its steps.", error: true };
+      if (state.small && !isSmallEdit(ops)) return { content: "Only small fixes here (3 changes or fewer, no cuts, no B-roll): mark that part not done in report and say it needs a plan.", error: true };
       const missing: string[] = [];
       if (findFootage && ops.some((op) => op.op === "add_broll" || op.op === "swap_broll")) {
         const found = await findFootage(ops, state.draft);
@@ -356,6 +387,17 @@ export async function runAgentTool(name: string, input: unknown, state: AgentSta
     case "finish": {
       const reply = text(args.reply, 600);
       return { content: "Done.", end: { kind: "finish", reply } };
+    }
+    case "report": {
+      const checked = (Array.isArray(args.parts) ? args.parts : []).slice(0, 12).flatMap((p: Record<string, unknown>) => {
+        const asked = text(p?.asked, 120);
+        return asked ? [{ asked, done: p?.done === true, note: text(p?.note, 160) }] : [];
+      });
+      const reply = text(args.reply, 600);
+      if (!reply) return { content: "Write the closing message in reply.", error: true };
+      const done = checked.filter((c) => c.done).length;
+      if (checked.length) state.trace.push(`Checked the reel against the request: ${done} of ${checked.length} done`);
+      return { content: "Reported.", end: { kind: "finish", reply, checked } };
     }
     default:
       return { content: `There's no tool called ${name}.`, error: true };

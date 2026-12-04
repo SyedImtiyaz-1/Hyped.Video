@@ -29,6 +29,7 @@ function blankEdit(duration: number, width: number, height: number): ReelEdit {
     zooms: [],
     transitions: [],
     texts: [],
+    splits: [],
     sounds: [],
     hookSound: null,
     effects: [],

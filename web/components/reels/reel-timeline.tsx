@@ -1,5 +1,5 @@
 "use client";
-import { AudioLines, Captions, Diamond, Eye, EyeOff, Film, Magnet, Maximize, Minimize, Music, Pause, Play, Redo2, Scissors, SkipBack, SkipForward, Smile, Sparkles, Undo2, Video, X, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import { AudioLines, Captions, MessageSquare, Diamond, Eye, EyeOff, Film, Magnet, Maximize, Minimize, Music, Pause, Play, Redo2, Scissors, SkipBack, SkipForward, Smile, Sparkles, Undo2, Video, X, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { CaptionLine } from "@launchreel/core/captions";
 import { EFFECTS, effectSpan } from "@launchreel/core/effects";
@@ -19,11 +19,37 @@ export type TimelineItem =
   | { kind: "trim"; index: number }
   | { kind: "broll"; index: number }
   | { kind: "music" }
-  | { kind: "transition"; at: number };
+  | { kind: "transition"; at: number }
+  /** A clip of the video: a kept stretch between cuts and the creator's splits (`start`, on the recording's clock). */
+  | { kind: "clip"; start: number };
+
+/** One line of the timeline's right-click menu. */
+export type TimelineMenuItem = { label: string; keys?: string; onSelect: () => void; danger?: boolean } | "-";
+
+/**
+ * The video's clips, as the Video track shows them: the stretches kept between the cuts, divided again at the creator's
+ * splits. Each is [start, end] on the recording's clock.
+ */
+export function videoClips(edit: Pick<ReelEdit, "duration" | "trims"> & { splits?: readonly number[] }): [number, number][] {
+  const trims = [...edit.trims].sort((a, b) => a.start - b.start);
+  const kept: [number, number][] = [];
+  let from = 0;
+  for (const t of trims) {
+    if (t.start - from > 0.01) kept.push([from, t.start]);
+    from = Math.max(from, t.end);
+  }
+  if (edit.duration - from > 0.01) kept.push([from, edit.duration]);
+  const splits = edit.splits ?? [];
+  return kept.flatMap(([a, b]) => {
+    const inside = splits.filter((s) => s > a + 0.05 && s < b - 0.05);
+    const points = [a, ...inside, b];
+    return points.slice(0, -1).map((p, i): [number, number] => [p, points[i + 1]]);
+  });
+}
 /** A B-roll shot's span on the recording's clock (it plays straight over any cut inside it). */
 export type BrollSpan = { index: number; start: number; end: number; query: string };
 /** A piece being dragged: by its body (moved) or by an edge (resized), `delta` seconds from where the drag began. */
-export type TimelineDrag = { item: TimelineItem; mode: "move" | "start" | "end"; delta: number };
+export type TimelineDrag = { item: TimelineItem; mode: "move" | "start" | "end"; delta: number; copy?: boolean };
 /**
  * The header's controls, where Cardboard's editor has them: the time and undo, redo and snap on the left; back, play and
  * forward in the middle (back and forward go a caption line); zoom and full screen on the right.
@@ -43,6 +69,8 @@ export type TimelineControls = {
   onSnap: () => void;
   full: boolean;
   onFull: () => void;
+  /** Split the video at the playhead (as Cardboard's "Split at playhead"), when there's a clip to split there. */
+  onSplit?: () => void;
 };
 
 const TRIM_NAME = { pause: "Pause", filler: "Filler", retake: "Retake", cut: "Cut" } as const;
@@ -92,13 +120,20 @@ export function ReelTimeline({
   showZooms,
   showSounds,
   selected,
+  alsoSelected = [],
   range,
+  onAskRange,
   onSeek,
   onPick,
   onDrag,
   onDragEnd,
   onRange,
   onCutRange,
+  onSkim,
+  onTrimEdge,
+  onTrimEnd,
+  onSplit,
+  menu,
   controls,
   video: clip,
 }: {
@@ -113,13 +148,30 @@ export function ReelTimeline({
   showZooms: boolean;
   showSounds: boolean;
   selected?: TimelineItem | null;
+  /** More pieces picked with Shift or ⌘/Ctrl (as Cardboard's multi-select): removed, copied or duplicated together. */
+  alsoSelected?: readonly TimelineItem[];
   range?: [number, number] | null;
+  /** The stretch selected, handed to Ask AI (as Cardboard's ruler range for the Director). */
+  onAskRange?: () => void;
   onSeek: (t: number) => void;
-  onPick: (item: TimelineItem) => void;
+  /** A piece clicked; `add` when Shift or ⌘/Ctrl was held (adds it to the pick, or takes it out). */
+  onPick: (item: TimelineItem, add?: boolean) => void;
   onDrag?: (drag: TimelineDrag) => void;
   onDragEnd?: () => void;
   onRange?: (range: [number, number] | null) => void;
   onCutRange?: () => void;
+  /**
+   * The pointer over the tracks (no button pressed), as Cardboard's skimmer: the preview shows that moment while the
+   * playhead stays; null when it leaves.
+   */
+  onSkim?: (t: number | null) => void;
+  /** A clip's start or end edge (at `edge`) on the Video track dragged to a second: trimmed from that end (live); `onTrimEnd` after. */
+  onTrimEdge?: (side: "start" | "end", edge: number, t: number) => void;
+  /** Split the video into two clips at a second (✂ on the pointer's line). */
+  onSplit?: (t: number) => void;
+  /** The right-click menu at a second, for what's under the pointer (a piece, a clip of the video, or nothing). */
+  menu?: (t: number, item: TimelineItem | null) => TimelineMenuItem[];
+  onTrimEnd?: () => void;
   controls?: TimelineControls;
   /** The clip itself, for the Video track's filmstrip and its name on it, as Cardboard's track shows them. */
   video?: { src: string; name: string };
@@ -137,6 +189,7 @@ export function ReelTimeline({
   }, []);
   const perSecond = (Math.max(200, width - LABEL - 8) / Math.max(1, duration)) * zoom;
   const frames = useFilmstrip(clip?.src, FILMSTRIP_FRAMES);
+  const sound = useWaveform(clip?.src);
   const x = (t: number) => t * perSecond;
   const full = x(duration);
 
@@ -213,19 +266,47 @@ export function ReelTimeline({
   };
   const scrub = {
     onPointerDown: (e: ReactPointerEvent) => {
-      if ((e.target as HTMLElement).closest("[data-piece]")) return;
+      if (e.button !== 0 || (e.target as HTMLElement).closest("[data-piece]")) return;
       seeking.current = true;
       capture(e);
       onSeek(timeAt(e));
     },
-    onPointerMove: (e: ReactPointerEvent) => seeking.current && onSeek(timeAt(e)),
+    onPointerMove: (e: ReactPointerEvent) => {
+      if (!seeking.current) return;
+      const t = timeAt(e);
+      onSeek(t);
+      // Heard while scrubbing, as Cardboard's timeline: a short bit of the sound where the pointer is.
+      sound.hear(t);
+    },
     onPointerUp: () => (seeking.current = false),
+  };
+  // The ruler, as Cardboard's: a click moves the playhead, a drag along it marks a stretch (to cut out, or for Ask AI).
+  const marking = useRef<{ from: number; x0: number; moved: boolean } | null>(null);
+  const ruler = {
+    onPointerDown: (e: ReactPointerEvent) => {
+      if (e.button !== 0) return;
+      capture(e);
+      marking.current = { from: timeAt(e), x0: e.clientX, moved: false };
+      onSeek(timeAt(e));
+    },
+    onPointerMove: (e: ReactPointerEvent) => {
+      const m = marking.current;
+      if (!m || (!m.moved && Math.abs(e.clientX - m.x0) < DRAG_PX)) return;
+      m.moved = true;
+      const to = timeAt(e);
+      onRange?.([Math.min(m.from, to), Math.max(m.from, to)]);
+    },
+    onPointerUp: () => {
+      if (marking.current && !marking.current.moved) onRange?.(null);
+      marking.current = null;
+    },
   };
 
   // The video track: a click moves the playhead, a drag selects the stretch to cut.
   const selecting = useRef<{ from: number; x0: number; moved: boolean } | null>(null);
   const video = {
     onPointerDown: (e: ReactPointerEvent) => {
+      if (e.button !== 0) return;
       capture(e);
       selecting.current = { from: timeAt(e), x0: e.clientX, moved: false };
     },
@@ -241,36 +322,125 @@ export function ReelTimeline({
       const s = selecting.current;
       selecting.current = null;
       if (s && !s.moved) {
+        // A click picks the clip there (as Cardboard's), and moves the playhead to it.
         onRange?.(null);
-        onSeek(timeAt(e));
+        const t = timeAt(e);
+        onSeek(t);
+        const clip = clips.find(([a, b]) => t >= a && t < b);
+        if (clip) onPick({ kind: "clip", start: clip[0] }, e.shiftKey || e.metaKey || e.ctrlKey);
       }
     },
   };
 
   // A piece: a click picks it; a drag of its body moves it, of an edge resizes it (where `edges` allows).
-  const dragging = useRef<{ item: TimelineItem; mode: TimelineDrag["mode"]; x0: number; moved: boolean } | null>(null);
+  // Alt/Option held when the drag starts: a copy is dragged, and the piece stays (as Cardboard's Option-drag).
+  const dragging = useRef<{ item: TimelineItem; mode: TimelineDrag["mode"]; x0: number; moved: boolean; copy: boolean } | null>(null);
   const grip = (item: TimelineItem, moves: boolean, edges: { start?: boolean; end?: boolean }) => ({
     onPointerDown: (e: ReactPointerEvent) => {
       e.stopPropagation();
       const edge = (e.target as HTMLElement).dataset.edge as "start" | "end" | undefined;
       const mode = edge && edges[edge] ? edge : "move";
-      if (mode === "move" && !moves) return void (dragging.current = { item, mode, x0: e.clientX, moved: false });
+      if (mode === "move" && !moves) return void (dragging.current = { item, mode, x0: e.clientX, moved: false, copy: false });
       capture(e);
-      dragging.current = { item, mode, x0: e.clientX, moved: false };
+      dragging.current = { item, mode, x0: e.clientX, moved: false, copy: mode === "move" && e.altKey };
     },
     onPointerMove: (e: ReactPointerEvent) => {
       const d = dragging.current;
       if (!d || !onDrag || (d.mode === "move" && !moves)) return;
       if (!d.moved && Math.abs(e.clientX - d.x0) < DRAG_PX) return;
       d.moved = true;
-      onDrag({ item: d.item, mode: d.mode, delta: (e.clientX - d.x0) / perSecond });
+      onDrag({ item: d.item, mode: d.mode, delta: (e.clientX - d.x0) / perSecond, ...(d.copy ? { copy: true } : {}) });
     },
-    onPointerUp: () => {
+    onPointerUp: (e: ReactPointerEvent) => {
       const d = dragging.current;
       dragging.current = null;
       if (!d) return;
       if (d.moved) onDragEnd?.();
-      else onPick(d.item);
+      else onPick(d.item, e.shiftKey || e.metaKey || e.ctrlKey);
+    },
+  });
+
+  // The skimmer: a line that follows the pointer over the tracks, its time over it (one preview seek a frame).
+  const content = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  // The right-click menu, where it opened and its lines.
+  const [openMenu, setOpenMenu] = useState<{ x: number; y: number; items: TimelineMenuItem[] } | null>(null);
+  useEffect(() => {
+    if (!openMenu) return;
+    const close = () => setOpenMenu(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", close);
+    };
+  }, [openMenu]);
+  const skimFrame = useRef(0);
+  const skimTo = useRef<number | null>(null);
+  const skimmer = {
+    onPointerMove: (e: ReactPointerEvent) => {
+      if (e.pointerType !== "mouse" || e.buttons) return;
+      // On the time label (with its ✂), it stays put, so its button can be reached and clicked.
+      if ((e.target as HTMLElement).closest("[data-skim-label]")) return;
+      const rect = content.current?.getBoundingClientRect();
+      if (!rect) return;
+      const px = e.clientX - rect.left - LABEL;
+      const t = px < 0 ? null : Math.max(0, Math.min(duration, px / perSecond));
+      setHover(t);
+      skimTo.current = t;
+      if (!skimFrame.current) skimFrame.current = requestAnimationFrame(() => ((skimFrame.current = 0), onSkim?.(skimTo.current)));
+    },
+    onPointerLeave: () => {
+      setHover(null);
+      cancelAnimationFrame(skimFrame.current);
+      skimFrame.current = 0;
+      onSkim?.(null);
+    },
+  };
+  useEffect(() => () => cancelAnimationFrame(skimFrame.current), []);
+
+  // The playhead taken by its handle or line and dragged (a hand over it, as Cardboard's), heard as it goes.
+  const headDrag = useRef(false);
+  const tAtClient = (clientX: number) => {
+    const rect = content.current?.getBoundingClientRect();
+    return rect ? Math.max(0, Math.min(duration, (clientX - rect.left - LABEL) / perSecond)) : time;
+  };
+  const head = {
+    onPointerDown: (e: ReactPointerEvent) => {
+      e.stopPropagation();
+      capture(e);
+      headDrag.current = true;
+      setHover(null);
+    },
+    onPointerMove: (e: ReactPointerEvent) => {
+      if (!headDrag.current) return;
+      const t = tAtClient(e.clientX);
+      onSeek(t);
+      sound.hear(t);
+    },
+    onPointerUp: () => (headDrag.current = false),
+  };
+
+  // The clip's own edges on the Video track: drag the start or the end in to trim it from that end (a cut from 0, or to
+  // the end), as Cardboard's "trim from any edge".
+  const clips = videoClips({ duration, trims: edit.trims, splits: edit.splits });
+  const edgeDrag = useRef<{ side: "start" | "end"; at: number } | null>(null);
+  const edge = (side: "start" | "end", at: number) => ({
+    onPointerDown: (e: ReactPointerEvent) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      capture(e);
+      edgeDrag.current = { side, at };
+    },
+    onPointerMove: (e: ReactPointerEvent) => {
+      const d = edgeDrag.current;
+      if (!d || d.side !== side || d.at !== at) return;
+      onTrimEdge?.(side, at, tAtClient(e.clientX));
+    },
+    onPointerUp: () => {
+      if (edgeDrag.current) onTrimEnd?.();
+      edgeDrag.current = null;
     },
   });
 
@@ -287,7 +457,7 @@ export function ReelTimeline({
     children: React.ReactNode,
     editable: { moves?: boolean; start?: boolean; end?: boolean } = {},
   ) => {
-    const on = same(selected, item);
+    const on = same(selected, item) || alsoSelected.some((a) => same(a, item));
     const canEdit = Boolean(onDrag) && (editable.moves || editable.start || editable.end);
     return (
       <div
@@ -295,6 +465,7 @@ export function ReelTimeline({
         role="button"
         tabIndex={0}
         data-piece
+        data-item={JSON.stringify(item)}
         title={title}
         aria-label={title}
         aria-pressed={on}
@@ -395,6 +566,11 @@ export function ReelTimeline({
               <button type="button" onClick={controls.onSnap} aria-pressed={controls.snap} aria-label="Snap to the playhead" title={controls.snap ? "Snapping to the playhead: on" : "Snapping to the playhead: off"} className={cn(TOOL, controls.snap && "bg-brand/15 text-brand hover:bg-brand/20 hover:text-brand")}>
                 <Magnet className="size-3.5" />
               </button>
+              {controls.onSplit && (
+                <button type="button" onClick={controls.onSplit} aria-label="Split at the playhead" title="Split at the playhead  B" className={TOOL}>
+                  <Scissors className="size-3.5" />
+                </button>
+              )}
             </>
           )}
         </div>
@@ -455,13 +631,36 @@ export function ReelTimeline({
       </div>
       {/* No scrollbar under the tracks, as Cardboard's: a trackpad, Shift+wheel, the ruler and the playhead move along. */}
       <div ref={box} className="relative overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="relative" style={{ width: LABEL + full + 16 }}>
+        <div
+          ref={content}
+          className="relative"
+          style={{ width: LABEL + full + 16 }}
+          {...skimmer}
+          // A press anywhere drops a skim still waiting for its frame, so it can't undo the click's new playhead.
+          onPointerDownCapture={() => {
+            cancelAnimationFrame(skimFrame.current);
+            skimFrame.current = 0;
+            setHover(null);
+          }}
+          onContextMenu={(e) => {
+            if (!menu) return;
+            const rect = content.current?.getBoundingClientRect();
+            if (!rect || e.clientX - rect.left < LABEL) return;
+            e.preventDefault();
+            const t = tAtClient(e.clientX);
+            const el = (e.target as HTMLElement).closest<HTMLElement>("[data-item]");
+            const onVideo = (e.target as HTMLElement).closest("[data-video-track]");
+            const clip = onVideo ? clips.find(([a, b]) => t >= a && t < b) : undefined;
+            const item: TimelineItem | null = el?.dataset.item ? (JSON.parse(el.dataset.item) as TimelineItem) : clip ? { kind: "clip", start: clip[0] } : null;
+            setOpenMenu({ x: e.clientX, y: e.clientY, items: menu(t, item) });
+          }}
+        >
           {/* The ruler. */}
           <div className="flex h-6 border-b border-gray-alpha-400">
             <div className="sticky left-0 z-20 flex shrink-0 items-center bg-editor-panel px-2 text-[10px] tabular-nums text-gray-900" style={{ width: LABEL }}>
               {timecode(time)}
             </div>
-            <div className="relative cursor-pointer touch-none" style={{ width: full }} {...scrub}>
+            <div className="relative cursor-pointer touch-none" style={{ width: full }} {...ruler} title="Click to move the playhead; drag to mark a stretch">
               {ticks.map((t) => (
                 <span key={t} className="absolute top-0 h-full border-l border-gray-alpha-400 pl-1 text-[10px] tabular-nums leading-6 text-gray-900" style={{ left: x(t) }}>
                   {tickLabel(t)}
@@ -475,14 +674,53 @@ export function ReelTimeline({
               <Video className="size-3.5 shrink-0 text-gray-900" />
               Video
             </div>
-            <div className="relative cursor-text touch-none" style={{ width: full }} {...video}>
+            <div data-video-track className="group/video relative cursor-pointer touch-none" style={{ width: full }} {...video}>
               <div className="absolute inset-y-1 left-0 right-0 flex overflow-hidden rounded bg-[repeating-linear-gradient(90deg,var(--ds-gray-alpha-300)_0_2px,var(--ds-gray-alpha-200)_2px_6px)]">
                 {/* The clip's frames along it (the pattern shows until they're in), its name over them. */}
                 {frames.map((f, i) => (
                   <img key={i} src={f} alt="" draggable={false} className="pointer-events-none h-full min-w-0 flex-1 select-none object-cover" />
                 ))}
                 {clip && <span className="pointer-events-none absolute left-1 top-0.5 max-w-[90%] truncate rounded bg-black/55 px-1 text-[10px] leading-4 text-white">{clip.name}</span>}
+                {/* The sound's waveform along the bottom of the clip, as Cardboard's tracks show it. */}
+                {sound.peaks && (
+                  <svg className="pointer-events-none absolute inset-x-0 bottom-0 h-1/2 w-full" viewBox={`0 0 ${sound.peaks.length} 1`} preserveAspectRatio="none" aria-hidden>
+                    <path d={sound.peaks.map((p, i) => `M${i + 0.5} ${1 - p}V1`).join("")} stroke="rgb(255 255 255 / 0.55)" strokeWidth={0.7} vectorEffect="non-scaling-stroke" />
+                  </svg>
+                )}
               </div>
+              {/* Each clip: a line where one meets the next, its outline when picked, and its two edges to drag in. */}
+              {clips.map(([a, b], i) => {
+                const picked = selected?.kind === "clip" && Math.abs(selected.start - a) < 0.001;
+                const also = alsoSelected.some((s) => s.kind === "clip" && Math.abs(s.start - a) < 0.001);
+                return (
+                  <span key={`clip-${a}`}>
+                    {i > 0 && Math.abs(clips[i - 1][1] - a) < 0.001 && <span className="pointer-events-none absolute inset-y-0.5 z-[6] w-[3px] -translate-x-1/2 rounded bg-editor-panel" style={{ left: x(a) }} aria-hidden />}
+                    {(picked || also) && <span className="pointer-events-none absolute inset-y-0.5 z-[6] rounded ring-2 ring-brand" style={{ left: x(a) + 1, width: Math.max(2, x(b) - x(a) - 2) }} aria-hidden />}
+                    {onTrimEdge && (
+                      <>
+                        <span
+                          {...edge("start", a)}
+                          role="slider"
+                          aria-label={`Trim the start of clip ${i + 1}`}
+                          aria-valuenow={Math.round(a * 10) / 10}
+                          title="Drag to trim this clip's start"
+                          className="absolute inset-y-1 z-[7] w-2 cursor-ew-resize touch-none rounded-l bg-white/0 opacity-0 shadow-[inset_3px_0_0_rgb(255_255_255/0.9)] transition-opacity hover:bg-white/25 hover:opacity-100 group-hover/video:opacity-100"
+                          style={{ left: x(a) }}
+                        />
+                        <span
+                          {...edge("end", b)}
+                          role="slider"
+                          aria-label={`Trim the end of clip ${i + 1}`}
+                          aria-valuenow={Math.round(b * 10) / 10}
+                          title="Drag to trim this clip's end"
+                          className="absolute inset-y-1 z-[7] w-2 cursor-ew-resize touch-none rounded-r bg-white/0 opacity-0 shadow-[inset_-3px_0_0_rgb(255_255_255/0.9)] transition-opacity hover:bg-white/25 hover:opacity-100 group-hover/video:opacity-100"
+                          style={{ left: x(b) - 8 }}
+                        />
+                      </>
+                    )}
+                  </span>
+                );
+              })}
             </div>
           </div>
           {tracks.map((track) => (
@@ -516,17 +754,98 @@ export function ReelTimeline({
                 <button type="button" onClick={onCutRange} className="flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-gray-1000 hover:bg-gray-alpha-200">
                   <Scissors className="size-3" /> Cut out {(range[1] - range[0]).toFixed(1)} s
                 </button>
+                {onAskRange && (
+                  <button type="button" onClick={onAskRange} title="Ask AI about this stretch" className="flex h-6 items-center gap-1 rounded px-2 text-[11px] font-medium text-gray-1000 hover:bg-gray-alpha-200">
+                    <MessageSquare className="size-3" /> Ask AI
+                  </button>
+                )}
                 <button type="button" onClick={() => onRange?.(null)} aria-label="Clear the selection" className="flex size-6 items-center justify-center rounded text-gray-900 hover:bg-gray-alpha-200">
                   <X className="size-3" />
                 </button>
               </div>
             </>
           )}
-          <span className="pointer-events-none absolute bottom-0 top-0 z-10 w-0.5 bg-brand" style={{ left: LABEL + x(time) - 1 }} aria-hidden />
-          <span className="pointer-events-none absolute top-0 z-10 h-2.5 w-2.5 rounded-b-[3px] bg-brand" style={{ left: LABEL + x(time) - 5 }} aria-hidden />
+          {/* The skimmer: where the pointer is, with its time (the preview shows that moment). */}
+          {hover !== null && Math.abs(x(hover) - x(time)) > 3 && (
+            <>
+              <span className="pointer-events-none absolute bottom-0 top-0 z-[11] w-px bg-white/70" style={{ left: LABEL + x(hover) }} aria-hidden />
+              <span data-skim-label className="absolute top-0 z-[14] flex -translate-x-1/2 items-center gap-0.5 rounded bg-white pl-1 text-[10px] font-medium tabular-nums leading-4 text-black" style={{ left: LABEL + x(hover) }}>
+                {timecode(hover).slice(3, 11)}
+                {onSplit && clips.some(([a, b]) => hover > a + 0.05 && hover < b - 0.05) && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSplit(hover);
+                    }}
+                    aria-label="Split here"
+                    title="Split here  B"
+                    className="flex h-4 items-center rounded-r bg-black/10 px-1.5 hover:bg-brand"
+                  >
+                    <Scissors className="size-2.5" />
+                  </button>
+                )}
+              </span>
+            </>
+          )}
+          {/* The playhead: take its handle or its line and drag (a hand over it). */}
+          <span
+            {...head}
+            role="slider"
+            aria-label="Playhead"
+            aria-valuenow={Math.round(time * 100) / 100}
+            aria-valuemin={0}
+            aria-valuemax={Math.round(duration * 100) / 100}
+            className="group/head absolute bottom-0 top-0 z-[13] w-3 -translate-x-1/2 cursor-grab touch-none active:cursor-grabbing"
+            style={{ left: LABEL + x(time) }}
+          >
+            <span className="pointer-events-none absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-brand group-hover/head:w-[3px]" />
+            <span className="pointer-events-none absolute left-1/2 top-0 h-2.5 w-2.5 -translate-x-1/2 rounded-b-[3px] bg-brand group-hover/head:h-3 group-hover/head:w-3" />
+          </span>
         </div>
       </div>
+      {openMenu && <TimelineMenu at={openMenu} onClose={() => setOpenMenu(null)} />}
     </div>
+  );
+}
+
+/** The right-click menu: its lines at the pointer (kept on screen), closed by a pick, a click outside or Escape. */
+function TimelineMenu({ at, onClose }: { at: { x: number; y: number; items: TimelineMenuItem[] }; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState({ left: at.x, top: at.y });
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    setPlace({ left: Math.min(at.x, window.innerWidth - width - 8), top: at.y + height > window.innerHeight - 8 ? Math.max(8, at.y - height) : at.y });
+    el.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [at]);
+  return (
+    <>
+      <div className="fixed inset-0 z-[60]" onPointerDown={onClose} onContextMenu={(e) => (e.preventDefault(), onClose())} aria-hidden />
+      <div ref={box} role="menu" className="fixed z-[61] min-w-[220px] rounded-lg border border-editor-line bg-editor-panel p-1 text-[13px] text-gray-1000 shadow-2xl" style={place}>
+        {at.items.map((item, i) =>
+          item === "-" ? (
+            <div key={i} className="my-1 h-px bg-editor-line" role="separator" />
+          ) : (
+            <button
+              key={i}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                onClose();
+                item.onSelect();
+              }}
+              className={cn("flex w-full items-center justify-between gap-6 rounded px-2.5 py-1.5 text-left outline-none hover:bg-gray-alpha-200 focus-visible:bg-gray-alpha-200", item.danger && "text-red-900")}
+            >
+              {item.label}
+              {item.keys && <span className="text-[11px] text-gray-900">{item.keys}</span>}
+            </button>
+          ),
+        )}
+      </div>
+    </>
   );
 }
 
@@ -573,6 +892,68 @@ function useFilmstrip(src: string | undefined, count: number) {
     };
   }, [src, count]);
   return frames;
+}
+
+// The waveform's detail: this many bars along the clip, and the largest file read for it (the whole file is fetched).
+const WAVE_BARS = 600;
+const WAVE_MAX_BYTES = 250 * 1024 * 1024;
+const WAVE_RATE = 11_025;
+
+/**
+ * The clip's sound, read in the browser at a low rate: its waveform (peaks, 0 to 1) for the Video track, and `hear(t)`,
+ * a short bit of it played while scrubbing. Nothing for a file over WAVE_MAX_BYTES, or one with no sound it can read.
+ */
+function useWaveform(src: string | undefined) {
+  const [peaks, setPeaks] = useState<number[] | null>(null);
+  const buffer = useRef<AudioBuffer | null>(null);
+  const ctx = useRef<AudioContext | null>(null);
+  const last = useRef(0);
+  useEffect(() => {
+    setPeaks(null);
+    buffer.current = null;
+    if (!src) return;
+    let stopped = false;
+    const abort = new AbortController();
+    (async () => {
+      const res = await fetch(src, { signal: abort.signal });
+      if (!res.ok || Number(res.headers.get("content-length") ?? 0) > WAVE_MAX_BYTES) return abort.abort();
+      const bytes = await res.arrayBuffer();
+      if (stopped || bytes.byteLength > WAVE_MAX_BYTES) return;
+      const audio = await new OfflineAudioContext(1, 1, WAVE_RATE).decodeAudioData(bytes);
+      if (stopped) return;
+      buffer.current = audio;
+      const data = audio.getChannelData(0);
+      const per = Math.max(1, Math.floor(data.length / WAVE_BARS));
+      const out: number[] = [];
+      for (let b = 0; b < WAVE_BARS && b * per < data.length; b++) {
+        let max = 0;
+        for (let i = b * per, end = Math.min(data.length, (b + 1) * per); i < end; i++) max = Math.max(max, Math.abs(data[i]));
+        out.push(max);
+      }
+      // Scaled to the loudest bar, so quiet recordings still show their shape.
+      const top = Math.max(0.01, ...out);
+      setPeaks(out.map((p) => Math.min(1, p / top)));
+    })().catch(() => {});
+    return () => {
+      stopped = true;
+      abort.abort();
+    };
+  }, [src]);
+  useEffect(() => () => void ctx.current?.close().catch(() => {}), []);
+  const hear = (t: number) => {
+    const audio = buffer.current;
+    const now = performance.now();
+    if (!audio || now - last.current < 70) return;
+    last.current = now;
+    ctx.current ??= new AudioContext();
+    const play = ctx.current.createBufferSource();
+    play.buffer = audio;
+    const gain = ctx.current.createGain();
+    gain.gain.value = 0.8;
+    play.connect(gain).connect(ctx.current.destination);
+    play.start(0, Math.max(0, Math.min(audio.duration - 0.1, t)), 0.08);
+  };
+  return { peaks, hear };
 }
 
 /** A track's icon, by its name. */

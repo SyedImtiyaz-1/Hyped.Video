@@ -1,6 +1,9 @@
 "use client";
 import { CHAT_WORDS, type ChatLang } from "./chat-lang";
-import { ArrowUp, Check, ChevronRight, Clapperboard, Copy, ListChecks, LoaderCircle, Undo2 } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, Clapperboard, Copy, History, ImagePlus, ListChecks, LoaderCircle, Mic, Square, Undo2, X } from "lucide-react";
+import { useDictation } from "./dictation";
+import { referenceImage } from "./reference-image";
+import { CHAT_FRAMES } from "@launchreel/core/reel-chat";
 import { creditsFor } from "@launchreel/core/pricing";
 import type { VideoAsk } from "@launchreel/core/project-chat";
 import type { AgentPlan } from "@launchreel/core/reel-agent";
@@ -23,6 +26,10 @@ export type ChatMessage = {
   changes?: string[];
   step?: number;
   failed?: boolean;
+  /** Your message: the video as it was when you sent it, for "Restore to here" (the editor's draft; a checkpoint). */
+  checkpoint?: unknown;
+  /** Your message: the pictures you attached to it (small JPEG data URLs). */
+  images?: string[];
   work?: { ms: number; steps: WorkStep[] };
   lang?: ChatLang;
   /** The agent's plan, for the creator to approve (Taibanaz, 3 Dec 2026): open until approved or cancelled. */
@@ -74,11 +81,18 @@ export function ChatPanel({
   footer,
   onMakeVideo,
   onCancelVideo,
+  onStop,
+  queued,
+  onUnqueue,
+  onRestore,
+  canRestore,
+  attach,
 }: {
   messages: ChatMessage[];
   busy: boolean;
   live?: WorkStep[] | null;
-  onSend: (text: string) => void;
+  /** A message, with the reference pictures attached to it (when `attach` is on). */
+  onSend: (text: string, images: string[]) => void;
   onUndo: (message: ChatMessage) => void;
   canUndo: (message: ChatMessage) => boolean;
   draft?: string;
@@ -93,6 +107,18 @@ export function ChatPanel({
   /** A proposed video: Make it, or Cancel. */
   onMakeVideo?: (message: ChatMessage) => void;
   onCancelVideo?: (message: ChatMessage) => void;
+  /**
+   * As Cardboard's chat: Stop while it works (the send button turns into it when the box is empty), and messages typed
+   * while it works wait in `queued` (shown over the box, each removable) and go one by one once it's free.
+   */
+  onStop?: () => void;
+  queued?: string[];
+  onUnqueue?: (index: number) => void;
+  /** Checkpoints: the video back to how it was when this message was sent (shown when it's different now). */
+  onRestore?: (message: ChatMessage) => void;
+  canRestore?: (message: ChatMessage) => boolean;
+  /** Reference pictures can be attached to a message (a button, a paste or a drop), CHAT_FRAMES.references at most. */
+  attach?: boolean;
 }) {
   const [text, setText] = useState(draft ?? "");
   const list = useRef<HTMLDivElement>(null);
@@ -112,12 +138,38 @@ export function ChatPanel({
   }, [text, box]);
   // Its own words (Worked for, Undo this) in the language of the message they answer; while it works, the last asked.
   const asked = [...messages].reverse().find((m) => m.from === "you")?.lang ?? "en";
+  const words = CHAT_WORDS[asked];
+  // While it works, a message waits in the queue when there's one (the editor's); otherwise it can't be sent yet.
   const send = (value: string) => {
     const clean = value.trim();
-    if (!clean || busy) return;
-    onSend(clean);
+    if (!clean || (busy && !queued)) return;
+    onSend(clean, images);
     setText("");
+    setImages([]);
   };
+  // Pictures to match, attached to the next message.
+  const [images, setImages] = useState<string[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
+  const addImages = async (files: Iterable<Blob>) => {
+    const room = CHAT_FRAMES.references - images.length;
+    const picked = [...files].filter((f) => f.type.startsWith("image/")).slice(0, Math.max(0, room));
+    if (!picked.length) return false;
+    const made = (await Promise.all(picked.map(referenceImage))).filter((u): u is string => Boolean(u));
+    if (made.length < picked.length) setMicError(words.badImage);
+    if (made.length) setImages((i) => [...i, ...made].slice(0, CHAT_FRAMES.references));
+    return true;
+  };
+  // Spoken words go into the box after what's typed, for her to read and send.
+  const [micError, setMicError] = useState<string | null>(null);
+  const mic = useDictation(
+    (said) => {
+      setMicError(null);
+      setText((t) => `${t.trim() ? `${t.trimEnd()} ` : ""}${said}`.slice(0, 1000));
+      box.current?.focus();
+    },
+    (message) => setMicError(message === "mic" ? words.micBlocked : message),
+  );
+  const stopping = busy && Boolean(onStop) && !text.trim();
   return (
     <div className={cn("flex flex-col gap-3", fill && "h-full")}>
       {/* As Cardboard's chat: no box around it; your messages in a grey bubble on the right, its answers as plain text. */}
@@ -126,6 +178,14 @@ export function ChatPanel({
           <div key={i} className={cn("group flex flex-col", m.from === "you" ? "items-end" : "items-start")}>
             {m.from === "ai" && m.work && <Worked work={m.work} lang={m.lang ?? "en"} />}
             <div className={cn("text-[13px] leading-relaxed [overflow-wrap:anywhere]", m.from === "you" ? "max-w-[85%] rounded-2xl bg-gray-alpha-200 px-3.5 py-2 text-gray-1000" : m.failed ? "rounded-lg border border-red-500/40 px-3 py-2 text-red-900" : "w-full text-gray-1000")}>
+              {m.from === "you" && Boolean(m.images?.length) && (
+                <span className="mb-1.5 flex flex-wrap justify-end gap-1.5">
+                  {m.images!.map((src, j) => (
+                    // eslint-disable-next-line @next/next/no-img-element -- a data URL made in the browser
+                    <img key={j} src={src} alt="" className="h-16 max-w-[120px] rounded-lg object-cover" />
+                  ))}
+                </span>
+              )}
               {m.text}
               {m.from === "ai" && m.plan && <PlanCard message={m} lang={m.lang ?? "en"} busy={busy} onApprove={onApprove} onCancel={onCancelPlan} />}
               {m.from === "ai" && m.video && <VideoPlanCard message={m} lang={m.lang ?? "en"} busy={busy} onMake={onMakeVideo} onCancel={onCancelVideo} />}
@@ -160,22 +220,68 @@ export function ChatPanel({
               )}
             </div>
             {m.from === "ai" && !m.failed && <CopyAnswer text={m.text} />}
+            {m.from === "you" && onRestore && canRestore?.(m) && (
+              <button type="button" disabled={busy} onClick={() => onRestore(m)} className="mt-1 flex items-center gap-1 px-1 text-[11px] text-gray-900 opacity-0 transition-opacity hover:text-gray-1000 focus-visible:opacity-100 disabled:opacity-0 group-hover:opacity-100">
+                <History className="size-3" />
+                {CHAT_WORDS[m.lang ?? "en"].restore}
+              </button>
+            )}
           </div>
         ))}
         {busy && <Working steps={live} lang={asked} />}
       </div>
+      {Boolean(queued?.length) && (
+        <ul className="space-y-1 px-1" aria-label={words.queued}>
+          {queued!.map((q, i) => (
+            <li key={`${i}-${q}`} className="flex items-center gap-2 rounded-xl border border-dashed border-editor-line px-3 py-1.5 text-xs text-gray-900">
+              <span className="shrink-0 font-medium text-gray-1000">{words.queued}</span>
+              <span className="min-w-0 flex-1 truncate">{q}</span>
+              <button type="button" onClick={() => onUnqueue?.(i)} aria-label={words.unqueue} title={words.unqueue} className="flex size-5 shrink-0 items-center justify-center rounded text-gray-900 hover:bg-gray-alpha-200 hover:text-gray-1000">
+                <X className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           send(text);
         }}
+        onDragOver={(e) => attach && e.dataTransfer.types.includes("Files") && e.preventDefault()}
+        onDrop={(e) => {
+          if (!attach || !e.dataTransfer.files.length) return;
+          e.preventDefault();
+          void addImages(e.dataTransfer.files);
+        }}
         className="rounded-2xl border border-editor-line bg-editor-stage p-2 transition-colors focus-within:border-gray-alpha-600"
       >
+        {images.length > 0 && (
+          <div className="flex gap-1.5 px-1 pb-1.5 pt-0.5" aria-label={words.references(images.length)}>
+            {images.map((src, i) => (
+              <span key={i} className="relative">
+                {/* eslint-disable-next-line @next/next/no-img-element -- a data URL made in the browser */}
+                <img src={src} alt="" className="h-14 max-w-[100px] rounded-lg object-cover" />
+                <button type="button" onClick={() => setImages((all) => all.filter((_, j) => j !== i))} aria-label={words.removeImage} title={words.removeImage} className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-gray-1000 text-background-100">
+                  <X className="size-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         {/* As Cardboard's: a tall box to type in, then a row under it with what it'll look at and the round send button. */}
         <textarea
           ref={box}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            if (!attach) return;
+            const files = [...e.clipboardData.items].filter((it) => it.kind === "file").map((it) => it.getAsFile()).filter((f): f is File => Boolean(f));
+            if (files.some((f) => f.type.startsWith("image/"))) {
+              e.preventDefault();
+              void addImages(files);
+            }
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -188,10 +294,52 @@ export function ChatPanel({
           className="min-h-[96px] w-full resize-none bg-transparent px-1.5 py-1 text-sm text-gray-1000 outline-none"
         />
         <div className="flex items-center justify-between gap-2">
-          <p className="min-w-0 truncate px-1.5 text-[11px] text-gray-900">{context}</p>
-          <button type="submit" disabled={busy || !text.trim()} aria-label="Send" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gray-1000 text-background-100 transition-opacity disabled:opacity-30">
-            {busy ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
-          </button>
+          <p className={cn("min-w-0 truncate px-1.5 text-[11px]", micError ? "text-red-900" : "text-gray-900")}>{micError ?? (mic.state === "listening" ? words.listening : mic.state === "transcribing" ? words.hearing : context)}</p>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {attach && (
+              <>
+                <input
+                  ref={picker}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    if (e.target.files) void addImages(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+                <button type="button" onClick={() => picker.current?.click()} disabled={images.length >= CHAT_FRAMES.references} aria-label={words.attach} title={words.attach} className="flex size-8 items-center justify-center rounded-full text-gray-900 transition-colors hover:bg-gray-alpha-200 hover:text-gray-1000 disabled:opacity-40">
+                  <ImagePlus className="size-4" />
+                </button>
+              </>
+            )}
+            {mic.supported && (
+              <button
+                type="button"
+                onClick={() => (setMicError(null), mic.toggle())}
+                disabled={mic.state === "transcribing"}
+                aria-label={mic.state === "listening" ? words.listening : words.dictate}
+                aria-pressed={mic.state === "listening"}
+                title={mic.state === "listening" ? words.listening : words.dictate}
+                className={cn(
+                  "flex size-8 items-center justify-center rounded-full transition-colors disabled:opacity-60",
+                  mic.state === "listening" ? "animate-pulse bg-red-600 text-white" : "text-gray-900 hover:bg-gray-alpha-200 hover:text-gray-1000",
+                )}
+              >
+                {mic.state === "transcribing" ? <LoaderCircle className="size-4 animate-spin" /> : <Mic className="size-4" />}
+              </button>
+            )}
+            {stopping ? (
+              <button type="button" onClick={onStop} aria-label={words.stop} title={words.stop} className="flex size-8 items-center justify-center rounded-full bg-gray-1000 text-background-100">
+                <Square className="size-3 fill-current" />
+              </button>
+            ) : (
+              <button type="submit" disabled={(busy && !queued) || !text.trim()} aria-label="Send" className="flex size-8 items-center justify-center rounded-full bg-gray-1000 text-background-100 transition-opacity disabled:opacity-30">
+                {busy && !queued ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
+              </button>
+            )}
+          </div>
         </div>
       </form>
       {footer}

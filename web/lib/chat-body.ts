@@ -15,9 +15,10 @@ export const ChatBody = z.object({
     .array(z.object({ from: z.enum(["you", "ai"]), text: z.string(), answer: z.number().int().optional(), undone: z.boolean().optional() }))
     .max(40)
     .optional(),
-  // Frames of the video for the assistant to look at (small JPEGs; checked again by cleanChatFrames).
+  // Frames of the video for the assistant to look at, and pictures the creator attached (`reference`), as small JPEGs
+  // (checked again by cleanChatFrames).
   frames: z
-    .array(z.object({ at: z.number(), image: z.string().max(CHAT_FRAMES.chars), playhead: z.boolean().optional() }))
+    .array(z.object({ at: z.number(), image: z.string().max(CHAT_FRAMES.chars), playhead: z.boolean().optional(), reference: z.boolean().optional() }))
     .max(CHAT_FRAMES.max)
     .optional(),
   draft: z.object({

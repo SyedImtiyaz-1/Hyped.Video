@@ -27,3 +27,4 @@ export * from "./project-chat";
 export * from "./broll";
 export * from "./transitions";
 export * from "./caption-templates";
+export * from "./chat-lang";

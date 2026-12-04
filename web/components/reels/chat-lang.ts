@@ -2,19 +2,9 @@
 // English, Hinglish (Hindi in Latin letters) or Hindi in Devanagari (Taibanaz, 17 Nov: the thoughts in English when they
 // write English, in Hindi when they write Hindi). The answer itself comes from the model, which replies in kind.
 
-export type ChatLang = "en" | "hinglish" | "hindi";
+import { chatLang, type ChatLang } from "@launchreel/core/chat-lang";
 
-// Words that only Hinglish uses (English's "do", "me", "main", "par", "to" and the like left out, so English stays English).
-const HINGLISH = new Set(
-  "karo kar kr kro krdo kardo karde kardena krna karna kariye kijiye hai hain hy ko ka ki ke mein wala wali wale hatao hata hatado hatana lagao laga lagado lagana daalo dalo daal dal rakho rakh thoda thode thodi aur nahi nai nahin sab sabhi saare wapas vapas pehle pahle phir fir bada bade badi chhota chota chhote chote peela peele pila laal lal neela nila hara kala safed upar neeche niche yahan yaha wahan waha kya kaise kyun ye yeh woh bana banao banado accha acha achha kaat kato kaatdo bhi sirf jaisa jaise jaisi mujhe mera meri mere abhi chahiye dikhao lao bolo zyada jyada kam halka halki tez dheere shuru aakhir baaki baki"
-    .split(" "),
-);
-
-export function chatLang(text: string): ChatLang {
-  if (/[ऀ-ॿ]/.test(text)) return "hindi";
-  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
-  return words.some((w) => HINGLISH.has(w)) ? "hinglish" : "en";
-}
+export { chatLang, type ChatLang };
 
 type Words = {
   read: string;
@@ -51,6 +41,8 @@ type Words = {
   planning: string;
   planned: (n: number) => string;
   did: string;
+  /** The agent's check of its own work: each part of the request, done or not. */
+  review: string;
   approve: (n: number, all: boolean) => string;
   cancel: string;
   planHint: string;
@@ -59,6 +51,23 @@ type Words = {
   running: string;
   smallEdits: string;
   smallEditsHint: string;
+  /** Stop, queued messages and the mic (as Cardboard's chat: stop anytime, queue while it works). */
+  stop: string;
+  stopped: string;
+  queued: string;
+  unqueue: string;
+  dictate: string;
+  listening: string;
+  hearing: string;
+  micBlocked: string;
+  /** Checkpoints: the video back to how it was when a message was sent. */
+  restore: string;
+  /** Reference pictures attached to a message ("make it like this"). */
+  attach: string;
+  references: (n: number) => string;
+  removeImage: string;
+  badImage: string;
+  restored: string;
   // A video Ask AI proposes in the empty editor (Taibanaz, 3 Dec 2026): its card and how the making goes.
   video: { title: string; website: string; template: string; size: string; length: string; cost: string; credits: (n: number) => string; make: string; making: string; made: string; madeHint: string; failed: string; consent: (n: number) => string; local: string };
 };
@@ -98,6 +107,7 @@ export const CHAT_WORDS: Record<ChatLang, Words> = {
     planning: "Making a plan",
     planned: (n) => `Planned ${n} step${n === 1 ? "" : "s"}`,
     did: "What it did",
+    review: "Checked against your request",
     approve: (n, all) => (all ? "Approve all" : `Approve ${n} step${n === 1 ? "" : "s"}`),
     cancel: "Cancel",
     planHint: "Untick a step to skip it, or type what to change.",
@@ -106,6 +116,20 @@ export const CHAT_WORDS: Record<ChatLang, Words> = {
     running: "Making the approved steps",
     smallEdits: "Just do small edits",
     smallEditsHint: "Up to 3 changes with no cuts happen at once; bigger edits show a plan first.",
+    stop: "Stop",
+    stopped: "Stopped. Nothing was changed.",
+    queued: "Next",
+    unqueue: "Remove from the queue",
+    dictate: "Speak your request",
+    listening: "Listening… click to stop",
+    hearing: "Writing down what you said…",
+    micBlocked: "The microphone isn't allowed in this browser.",
+    restore: "Restore to here",
+    attach: "Attach a picture to match (or paste one)",
+    references: (n) => (n === 1 ? "Your picture" : `Your ${n} pictures`),
+    removeImage: "Remove the picture",
+    badImage: "That picture couldn't be read: try a JPEG or PNG.",
+    restored: "The video is back to how it was before that message. Undo brings the changes back.",
     video: {
       title: "The video",
       website: "Website",
@@ -157,6 +181,7 @@ export const CHAT_WORDS: Record<ChatLang, Words> = {
     planning: "Plan bana raha hai",
     planned: (n) => `${n} step ka plan banaya`,
     did: "Kya kiya",
+    review: "Aapki request se milaya",
     approve: (n, all) => (all ? "Sab approve karo" : `${n} step approve karo`),
     cancel: "Rehne do",
     planHint: "Koi step nahi chahiye to uska tick hatao, ya likho kya badalna hai.",
@@ -165,6 +190,20 @@ export const CHAT_WORDS: Record<ChatLang, Words> = {
     running: "Approve kiye steps laga raha hai",
     smallEdits: "Chhote edit seedhe karo",
     smallEditsHint: "3 tak badlav, bina cut ke, turant ho jaate hain; bade edit pehle plan dikhate hain.",
+    stop: "Roko",
+    stopped: "Rok diya. Kuch nahi badla.",
+    queued: "Agla",
+    unqueue: "Queue se hatao",
+    dictate: "Bolke likhwao",
+    listening: "Sun rahe hain… rokne ke liye click karo",
+    hearing: "Aapki baat likh rahe hain…",
+    micBlocked: "Is browser me microphone ki ijazat nahi hai.",
+    restore: "Yahan tak wapas jao",
+    attach: "Match karne ke liye photo lagao (ya paste karo)",
+    references: (n) => (n === 1 ? "Aapki photo" : `Aapki ${n} photos`),
+    removeImage: "Photo hatao",
+    badImage: "Ye photo padhi nahi ja saki: JPEG ya PNG try karo.",
+    restored: "Video us message se pehle jaisi ho gayi. Undo se badlav wapas aa jayenge.",
     video: {
       title: "Video",
       website: "Website",
@@ -216,6 +255,7 @@ export const CHAT_WORDS: Record<ChatLang, Words> = {
     planning: "योजना बना रहा है",
     planned: (n) => `${n} कदम की योजना बनाई`,
     did: "क्या किया",
+    review: "आपकी बात से मिलाया",
     approve: (n, all) => (all ? "सब मंज़ूर करो" : `${n} कदम मंज़ूर करो`),
     cancel: "रहने दो",
     planHint: "जो कदम नहीं चाहिए उसका टिक हटाएँ, या लिखें क्या बदलना है।",
@@ -224,6 +264,20 @@ export const CHAT_WORDS: Record<ChatLang, Words> = {
     running: "मंज़ूर कदम लगा रहा है",
     smallEdits: "छोटे एडिट सीधे करो",
     smallEditsHint: "3 तक बदलाव, बिना कट के, तुरंत हो जाते हैं; बड़े एडिट पहले योजना दिखाते हैं।",
+    stop: "रोको",
+    stopped: "रोक दिया। कुछ नहीं बदला।",
+    queued: "अगला",
+    unqueue: "कतार से हटाओ",
+    dictate: "बोलकर लिखवाओ",
+    listening: "सुन रहे हैं… रोकने के लिए क्लिक करो",
+    hearing: "आपकी बात लिख रहे हैं…",
+    micBlocked: "इस ब्राउज़र में माइक्रोफ़ोन की इजाज़त नहीं है।",
+    restore: "यहाँ तक वापस जाओ",
+    attach: "मिलाने के लिए फ़ोटो लगाओ (या पेस्ट करो)",
+    references: (n) => (n === 1 ? "आपकी फ़ोटो" : `आपकी ${n} फ़ोटो`),
+    removeImage: "फ़ोटो हटाओ",
+    badImage: "यह फ़ोटो पढ़ी नहीं जा सकी: JPEG या PNG आज़माओ।",
+    restored: "वीडियो उस मैसेज से पहले जैसी हो गई। Undo से बदलाव वापस आ जाएँगे।",
     video: {
       title: "वीडियो",
       website: "वेबसाइट",

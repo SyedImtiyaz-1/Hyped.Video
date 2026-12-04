@@ -7,7 +7,8 @@ import { CAPTION_TEXT, type CaptionText } from "@launchreel/core/captions";
 import { cn } from "@/lib/cn";
 
 export type TextActions = {
-  add: () => void;
+  /** A new caption at a second (the recording's clock), or at the playhead. */
+  add: (at?: number) => void;
   open: (n: number) => void;
   setText: (n: number, text: string) => void;
   setLength: (n: number, length: number) => void;
@@ -27,7 +28,7 @@ export function CaptionTextsPanel({ texts, time, editing, actions, toCut }: { te
         </div>
         <button
           type="button"
-          onClick={actions.add}
+          onClick={() => actions.add()}
           disabled={full}
           className="flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-gray-1000 px-2.5 text-[13px] font-medium text-background-100 hover:opacity-90 disabled:opacity-40"
           title={full ? `${CAPTION_TEXT.max} at most` : "Add a caption at the playhead"}
