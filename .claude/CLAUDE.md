@@ -475,6 +475,23 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   layouts and picture-in-picture, speed and reverse, crop and reframe, keyframes, background removal, voiceover and
   voice cloning, clean audio, generated footage, 4K/60/MOV, share links with comments, XML export.
 
+- Live on hyped.video (Taibanaz, 4–7 Dec, at Syed's ask: "take the full ownership"): PRs #29 and #30 merged by her
+  on 4 Dec. Every job since 2 Nov had failed with "no container instance": the Cloudflare account had dropped to
+  Workers Free (containers need Workers Paid); Syed turned Workers Paid back on (5 Dec). Production DB updated on 5 Dec
+  by her in Neon's SQL editor (an additive, idempotent SQL: User notify*/showcase*, Job title/skillVersion/test, the
+  five Skill tables; checked read-only after; Syed's `prod-backup` branch of 30 Nov exists). Then from her PC's WSL
+  clone: render `117b35b3-4c3a-46f3-88ab-9b6efae52b88` and web `2d7218ef-232d-45c9-bad5-5810e6021b84` (7 Dec; before:
+  render `ab3ffeee…` of 29 Oct, web `d3aa0fd5…` of 2 Nov). Checked: the new landing and sign-in pages with the live
+  Clerk key, a reel's first cut made in production. The manual steps and rollback are in `docs/DEPLOY.md`;
+  `deploy-web.mjs` now keeps the Worker's live Clerk secret (only the public pk_live is needed) and refuses dev keys on
+  hyped.video (branch `deploy/keep-clerk-secret`, not yet in a PR). Render's image is ~5.8 GB: from a slow line it took
+  two days of retried pushes; a deploy from a fast connection or CI (PR #23) is the real fix.
+  Auto-deploy on Cloudflare only (Syed, 7 Dec: "we cant use github as a deployment use cloudflare only", "keep all the
+  stuff on CF"; PR #23's GitHub Actions won't be used): Workers Builds deploys `hyped-web` on every merge to `main`
+  (`npm ci`, then `npm run deploy:web`, the live publishable key as a build variable; settings and rules in
+  `docs/DEPLOY.md`). Render's image is still pushed from a laptop with Docker before merging a PR that changes
+  render, runner or core; schema changes go to Neon first.
+
 ## Local development
 - macOS: `npm run dev:all` (database, render Worker on 8787, site on 3001). See `LOCAL_TESTING.md`.
 - Windows: Wrangler can't run containers on Windows, so the full stack runs from a clone inside WSL (Ubuntu). For UI

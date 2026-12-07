@@ -1531,7 +1531,7 @@ export function ReelEditor({
           ref={stage}
           className={cn(
             // The stage: a panel of its own around the video, as Cardboard's.
-            "lg:col-start-3 lg:row-start-1 lg:flex lg:flex-col lg:items-center lg:justify-center lg:overflow-y-auto lg:border-[24px] lg:border-editor-stage lg:bg-black lg:[container-type:size]",
+            "relative lg:col-start-3 lg:row-start-1 lg:flex lg:flex-col lg:items-center lg:justify-center lg:overflow-y-auto lg:border-[24px] lg:border-editor-stage lg:bg-black lg:[container-type:size]",
             // Full screen: the same column, the whole screen, on black (the frame sizes itself to it as on wide screens).
             full && "flex flex-col items-center justify-center overflow-y-auto bg-black p-4 [container-type:size] lg:rounded-none lg:border-0 lg:bg-black",
           )}
@@ -1613,19 +1613,21 @@ export function ReelEditor({
             {/* The clip picked on the screen (a click on the picture), as Cardboard's canvas: outlined, with what can be done
                 to it right there. Play is Space, the timeline's button, or a double-click on the picture. */}
             {clipOnScreen && !playing && !inline && (
-              <>
-                <div className="pointer-events-none absolute inset-0 z-20 rounded-[inherit] ring-2 ring-inset ring-brand" aria-hidden />
-                <div role="toolbar" aria-label="This clip" className="absolute left-1/2 top-2 z-30 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-lg border border-white/10 bg-[#16181d]/95 p-1 text-[12px] text-white shadow-xl backdrop-blur [scrollbar-width:none]">
-                  {screenTools.map((t) => (
-                    <button key={t.label} type="button" onClick={t.onClick} title={t.keys ? `${t.label}  ${t.keys}` : t.label} className={cn("flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 hover:bg-white/10", t.danger && "text-red-300")}>
-                      <t.icon className="size-3.5" />
-                      <span className="hidden xl:inline">{t.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </>
+              <div className="pointer-events-none absolute inset-0 z-20 rounded-[inherit] ring-2 ring-inset ring-brand" aria-hidden />
             )}
           </div>
+          {/* Its toolbar sits on the stage, not in the frame: a portrait reel's frame is narrow and clips what's inside it, so
+              the toolbar would be cut off. Centred over the frame, it may run past the frame's edges onto the stage. */}
+          {clipOnScreen && !playing && !inline && (
+            <div role="toolbar" aria-label="This clip" className="absolute left-1/2 top-2 z-30 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-lg border border-white/10 bg-[#16181d]/95 p-1 text-[12px] text-white shadow-xl backdrop-blur [scrollbar-width:none]">
+              {screenTools.map((t) => (
+                <button key={t.label} type="button" onClick={t.onClick} title={t.keys ? `${t.label}  ${t.keys}` : t.label} className={cn("flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 hover:bg-white/10", t.danger && "text-red-300")}>
+                  <t.icon className="size-3.5" />
+                  <span className="hidden xl:inline">{t.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {inline && "line" in inline && (
             <InlineEditor key={`l${inline.line[0]}`} label="Caption line" value={inline.value} maxLength={120} onChange={(value) => setInline({ ...inline, value })} onDone={() => closeInline()} onCancel={() => closeInline(true)} className={barWidth} />
           )}

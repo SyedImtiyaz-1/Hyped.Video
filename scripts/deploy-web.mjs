@@ -12,10 +12,14 @@
 // Production-only settings live in web/.env.production.local (git-ignored): the live Clerk keys, so local development
 // keeps the dev instance in web/.env.local. Its NEXT_PUBLIC_* values override web/.env.local's, and its
 // CLERK_SECRET_KEY is uploaded with the new version itself, so the publishable and secret keys always switch together.
+// The live publishable key alone is enough once the site is live: it's public (every page of hyped.video carries it),
+// and the Worker keeps the live CLERK_SECRET_KEY it already has, so the secret never has to leave Clerk's dashboard.
+// And the development keys never go to hyped.video: the live site signs in with the live instance, so a deploy with the
+// dev publishable key beside the live secret would break sign-in for everyone.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 // The site's address (the routes in web/wrangler.jsonc). APP_URL=… overrides it, e.g. for a workers.dev-only deploy.
 const APP_URL = process.env.APP_URL ?? "https://hyped.video";
@@ -39,6 +43,9 @@ function parse(text) {
 const read = (name) => (existsSync(new URL(name, WEB)) ? parse(readFileSync(new URL(name, WEB), "utf8")) : new Map());
 const local = read(".env.local");
 const production = read(".env.production.local");
+// On Cloudflare's build server (Workers Builds: every push to main) there are no env files: the dashboard's build
+// variables (NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY, the live pk_live_…) come in as the environment and count as production's.
+for (const [k, v] of Object.entries(process.env)) if (k.startsWith("NEXT_PUBLIC_") && v) production.set(k, v);
 
 // Live Clerk keys are used only once they can work: both keys saved, and Clerk's production domain (inside the
 // publishable key) answering, which needs its DNS records and certificate. Until then the dev keys stay, so a deploy
@@ -47,14 +54,15 @@ async function liveClerk() {
   const publishable = production.get("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY");
   if (!publishable?.startsWith("pk_live_")) return null;
   const secret = production.get("CLERK_SECRET_KEY");
-  if (!secret?.startsWith("sk_live_")) return (console.log("Clerk production: no live secret key yet (npm run clerk); deploying with the development keys."), null);
+  // No live secret here: the Worker's own (set when the live keys first went up) stays as it is.
+  const keep = !secret?.startsWith("sk_live_");
   const host = Buffer.from(publishable.slice("pk_live_".length), "base64").toString("utf8").replace(/\$$/, "");
   // A real answer from Clerk is JSON; Cloudflare's error pages (e.g. while Clerk is still verifying) are HTML.
   const ok = await fetch(`https://${host}/v1/environment`, { headers: { origin: APP_URL }, signal: AbortSignal.timeout(10_000) })
     .then((r) => r.ok && (r.headers.get("content-type") ?? "").includes("json"))
     .catch(() => false);
   if (!ok) return (console.log(`Clerk production: ${host} isn't answering yet (add Clerk's DNS records in Cloudflare, DNS only, and let Clerk verify them); deploying with the development keys.`), null);
-  return { publishable, secret };
+  return { publishable, secret: keep ? null : secret };
 }
 const live = await liveClerk();
 
@@ -63,11 +71,16 @@ for (const [k, v] of local) if (k.startsWith("NEXT_PUBLIC_") && v) publicEnv[k] 
 if (live) for (const [k, v] of production) if (k.startsWith("NEXT_PUBLIC_") && v) publicEnv[k] = v;
 publicEnv.NEXT_PUBLIC_APP_URL = APP_URL;
 if (!publicEnv.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
-  console.error("No NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY in web/.env.local; nothing deployed.");
+  console.error("No NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY (web/.env.local, or a build variable on Cloudflare), or Clerk's production domain didn't answer; nothing deployed.");
   process.exit(1);
 }
 const liveSecret = live?.secret;
-if (live) console.log("Clerk production: using the live keys (the secret key is uploaded with this version).");
+if (live) console.log(liveSecret ? "Clerk production: using the live keys (the secret key is uploaded with this version)." : "Clerk production: using the live publishable key; the Worker keeps the live secret key it already has.");
+// hyped.video signs in with the live instance: never put the development keys there (--check only builds, so it may).
+if (APP_URL === "https://hyped.video" && !publicEnv.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY.startsWith("pk_live_") && !process.argv.includes("--check")) {
+  console.error("Refusing to deploy hyped.video with Clerk's development keys: sign-in would break. Put the live publishable key (pk_live_…, the one hyped.video's pages carry) in web/.env.production.local as NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY; nothing deployed.");
+  process.exit(1);
+}
 
 const restore = () => {
   for (const file of ENV_FILES) if (existsSync(hidden(file))) renameSync(hidden(file), file);
@@ -76,12 +89,17 @@ restore(); // a previous run that was killed may have left files hidden
 process.on("SIGINT", () => (restore(), process.exit(130)));
 process.on("SIGTERM", () => (restore(), process.exit(143)));
 
-const npx = (args, env = {}) => spawnSync("npx", args, { cwd: WEB, stdio: "inherit", env: { ...process.env, ...env } }).status === 0;
+// On Windows npx is a .cmd, which Node won't start without a shell (and a shell would mangle the --var values), so
+// npm's own npx script runs under this Node instead.
+const NPX = process.platform === "win32" ? [process.execPath, [join(dirname(process.execPath), "node_modules", "npm", "bin", "npx-cli.js")]] : ["npx", []];
+const npx = (args, env = {}) => spawnSync(NPX[0], [...NPX[1], ...args], { cwd: WEB, stdio: "inherit", env: { ...process.env, ...env } }).status === 0;
 
 let built;
 for (const file of ENV_FILES) if (existsSync(file)) renameSync(file, hidden(file));
 try {
-  built = npx(["opennextjs-cloudflare", "build"], publicEnv);
+  // Next.js 15 is past its two years of support (Dec 2026), and OpenNext's build refuses it without this flag. The live
+  // site already runs on it; moving to Next.js 16 is its own piece of work.
+  built = npx(["opennextjs-cloudflare", "build", "--dangerouslyUseUnsupportedNextVersion"], publicEnv);
 } finally {
   restore();
 }
