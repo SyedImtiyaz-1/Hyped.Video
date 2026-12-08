@@ -495,6 +495,18 @@ const firstEmoji = (s: string) => {
   return EMOJI.test(g) ? g : null;
 };
 
+/**
+ * A hook that only repeats what's said while it shows doubles the caption under it ("HOLD ON TIGHT" over "Hold on
+ * tight,"), as on a short clip whose opening line is all there is: no title then. Its words are checked against those
+ * said in its first seconds (a little longer, as cut pauses bring later words forward).
+ */
+function echoesOpening(hook: string, groups: Group[]): boolean {
+  const words = hook.split(/\s+/).map(bare).filter(Boolean);
+  if (!words.length) return false;
+  const said = new Set(groups.flatMap((g) => g.words).filter((w) => w.start < HOOK_END + 1.5).map((w) => bare(w.text)));
+  return words.filter((w) => said.has(w)).length / words.length >= 0.75;
+}
+
 async function llmPlan(groups: Group[], duration: number, options: ReelOptions, model: string): Promise<Plan> {
   const lines = groups.map((g, i) => `${i} [${g.start.toFixed(1)}s] ${g.text}`).join("\n");
   // Explicit counts keep the density steady from one reel to the next; the strength scales them.
@@ -504,7 +516,7 @@ async function llmPlan(groups: Group[], duration: number, options: ReelOptions, 
   const brolls = Math.max(1, Math.round((duration / 7) * density));
   const rules = [
     options.hook
-      ? '- hook: a title shown big at the top for the first 2.5 seconds: the reel\'s promise in 2-6 words, taken from what the creator actually says (like "3 tricks that doubled my sales"). No emojis, no quotes. "" if nothing fits.'
+      ? '- hook: a title shown big at the top for the first 2.5 seconds: the reel\'s promise in 2-6 words, taken from what the creator actually says (like "3 tricks that doubled my sales"). No emojis, no quotes. Never the words said in those first seconds: their caption is on screen at the same time, so the title would show the same words twice. "" if nothing fits.'
       : '- hook: always "" (the creator turned the title off).',
     "- lines: only the lines that get something, each with:",
     options.style === "behind"
@@ -543,7 +555,8 @@ async function llmPlan(groups: Group[], duration: number, options: ReelOptions, 
     "edit_plan",
     schema,
   );
-  const plan: Plan = { hook: options.hook ? cleanHook(raw.hook) : "", lines: groups.map(() => ({ keyword: null, emoji: null, zoom: false, broll: null })), source: "llm" };
+  const hook = options.hook ? cleanHook(raw.hook) : "";
+  const plan: Plan = { hook: echoesOpening(hook, groups) ? "" : hook, lines: groups.map(() => ({ keyword: null, emoji: null, zoom: false, broll: null })), source: "llm" };
   for (const item of raw.lines ?? []) {
     const line = plan.lines[item.line];
     if (!line) continue;
