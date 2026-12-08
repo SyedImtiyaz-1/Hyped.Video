@@ -127,13 +127,22 @@ if (process.argv.includes("--check")) {
 const git = (...args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" }).stdout?.trim() ?? "";
 const deploy = {
   DEPLOY_COMMIT: process.env.WORKERS_CI_COMMIT_SHA || git("rev-parse", "HEAD"),
-  DEPLOY_TITLE: git("log", "-1", "--format=%s").slice(0, 120),
+  // Base64url: a title has spaces, "#" and quotes, and OpenNext hands these values to wrangler through a shell.
+  DEPLOY_TITLE: Buffer.from(git("log", "-1", "--format=%s").slice(0, 120)).toString("base64url"),
   DEPLOY_AT: new Date().toISOString(),
   DEPLOY_BY: process.env.WORKERS_CI === "1" ? "auto" : "manual",
   // A deploy by hand from a copy with edits not committed runs code that no commit holds.
   DEPLOY_EDITED: git("status", "--porcelain", "--untracked-files=no") ? "1" : "",
 };
 console.log(`Deploying ${deploy.DEPLOY_COMMIT.slice(0, 7) || "an unknown commit"} (${deploy.DEPLOY_BY}).`);
+// OpenNext runs wrangler with `shell: true`, so a value with a space, "#", a quote or a bracket would be split or cut
+// (8 Dec 2026: "Merge pull request #32 …" became DEPLOY_TITLE "Merge", and everything after "#" was dropped). Values
+// here are keys, URLs, times and hashes; refuse anything else rather than deploy half the settings.
+const unsafe = Object.entries({ ...publicEnv, ...deploy }).filter(([, v]) => !/^[A-Za-z0-9_.:\/@+=,%-]*$/.test(String(v)));
+if (unsafe.length) {
+  console.error(`Refusing to deploy: ${unsafe.map(([k]) => k).join(", ")} would be split by the shell OpenNext runs wrangler in.`);
+  process.exit(1);
+}
 const vars = Object.entries({ ...publicEnv, ...deploy }).flatMap(([k, v]) => ["--var", `${k}:${v}`]);
 // The live Clerk secret goes up with this version, from a private temp file that's deleted straight after.
 const secretsDir = liveSecret ? mkdtempSync(join(tmpdir(), "hyped-deploy-")) : null;
