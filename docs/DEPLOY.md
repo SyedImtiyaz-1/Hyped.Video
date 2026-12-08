@@ -24,6 +24,8 @@ Rules that come with it:
   (section 2), since a merge deploys web at once and web calls render's methods.
 - **Schema first.** A PR that changes `packages/core/prisma/schema.prisma` merges only after section 1.
 - **A broken deploy:** Workers & Pages → `hyped-web` → Deployments → the version before → Rollback. Then fix and merge.
+- What's live: `/admin` (Skills, for ADMIN_USER_IDS) shows "Live: <commit> <title> · <time> · Auto | Manual" from the
+  `DEPLOY_*` vars `deploy-web.mjs` sets: Auto is Cloudflare's build on a merge, Manual is `npm run deploy:web` by hand.
 - Builds and their logs: `hyped-web` → Deployments (Build history). 6,000 build minutes a month come with Workers Paid;
   a web build takes minutes.
 

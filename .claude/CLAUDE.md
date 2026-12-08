@@ -491,6 +491,11 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   (`npm ci`, then `npm run deploy:web`, the live publishable key as a build variable; settings and rules in
   `docs/DEPLOY.md`). Render's image is still pushed from a laptop with Docker before merging a PR that changes
   render, runner or core; schema changes go to Neon first.
+  8 Dec: PR #31 (`deploy/keep-clerk-secret`: that script change, `docs/DEPLOY.md`, the reel hook never repeating the
+  opening words, the clip toolbar on the stage) merged by Taibanaz after render `e5f9bbd7` went up from her PC (2.5
+  minutes: only changed layers); `hyped-web` connected to `SyedImtiyaz-1/Hyped.Video` in Workers Builds (main, `npm ci`,
+  `npm run deploy:web`, previews off, the build variable, build caching). Connecting doesn't build: the next merge does.
+  `/admin` (Skills) shows the live commit, its time and Auto or Manual (`app/admin/live-version.tsx`, `DEPLOY_*` vars).
 
 ## Local development
 - macOS: `npm run dev:all` (database, render Worker on 8787, site on 3001). See `LOCAL_TESTING.md`.
