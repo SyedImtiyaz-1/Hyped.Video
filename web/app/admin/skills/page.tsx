@@ -8,6 +8,8 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { PageBody, PageHeader } from "@/components/ui/page";
 import { getDb } from "@/lib/db";
 import { allSkills, skillsUser } from "@/lib/skills";
+import { isAdmin } from "@/lib/user";
+import { LiveVersion } from "../live-version";
 import { kb, STATUS_TONE, statusLabel } from "./status";
 
 export const metadata = { title: "Skills" };
@@ -53,6 +55,8 @@ export default async function SkillsPage() {
         }
       />
       <PageBody className="space-y-6">
+        {/* What hyped.video runs, for the site's admins (Taibanaz, 8 Dec 2026): is a merged fix live yet? */}
+        {isAdmin(user.id) && <LiveVersion />}
         {(waiting.length > 0 || sentBack.length > 0) && (
           <Card className="overflow-hidden">
             <CardHeader

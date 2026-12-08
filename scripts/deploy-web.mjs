@@ -122,7 +122,19 @@ if (process.argv.includes("--check")) {
 }
 
 // The same public settings as Worker vars, for code that reads them at runtime rather than at build time.
-const vars = Object.entries(publicEnv).flatMap(([k, v]) => ["--var", `${k}:${v}`]);
+// And what this deploy is, for the line on /admin (Taibanaz, 8 Dec 2026): the commit, its title, when, and whether
+// Cloudflare's build deployed it on a merge to main (Workers Builds sets WORKERS_CI and the commit) or a person did.
+const git = (...args) => spawnSync("git", args, { cwd: ROOT, encoding: "utf8" }).stdout?.trim() ?? "";
+const deploy = {
+  DEPLOY_COMMIT: process.env.WORKERS_CI_COMMIT_SHA || git("rev-parse", "HEAD"),
+  DEPLOY_TITLE: git("log", "-1", "--format=%s").slice(0, 120),
+  DEPLOY_AT: new Date().toISOString(),
+  DEPLOY_BY: process.env.WORKERS_CI === "1" ? "auto" : "manual",
+  // A deploy by hand from a copy with edits not committed runs code that no commit holds.
+  DEPLOY_EDITED: git("status", "--porcelain", "--untracked-files=no") ? "1" : "",
+};
+console.log(`Deploying ${deploy.DEPLOY_COMMIT.slice(0, 7) || "an unknown commit"} (${deploy.DEPLOY_BY}).`);
+const vars = Object.entries({ ...publicEnv, ...deploy }).flatMap(([k, v]) => ["--var", `${k}:${v}`]);
 // The live Clerk secret goes up with this version, from a private temp file that's deleted straight after.
 const secretsDir = liveSecret ? mkdtempSync(join(tmpdir(), "hyped-deploy-")) : null;
 const secretsArgs = [];
