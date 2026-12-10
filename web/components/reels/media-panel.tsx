@@ -20,6 +20,9 @@ export function shapeName(width: number, height: number) {
  * from (its first moments as the picture, its length on it), the stock B-roll in it and its music, each opening the tool
  * that edits it. Several uploads a video (clips, photos, audio) are on the roadmap, so Add says so rather than working.
  */
+/** Another clip from the same Clipper run, shown beside this one; a click opens it in the editor. */
+export type MoreClip = { title: string; length: number; thumb: string; onOpen: () => void };
+
 export function MediaPanel({
   name,
   previewUrl,
@@ -31,6 +34,7 @@ export function MediaPanel({
   music,
   onShot,
   onMusic,
+  more = [],
 }: {
   name: string;
   previewUrl: string;
@@ -42,13 +46,16 @@ export function MediaPanel({
   music: ReelAudio["music"];
   onShot: (index: number) => void;
   onMusic: () => void;
+  /** The Clipper's other clips cut with this one. */
+  more?: MoreClip[];
 }) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const shows = (label: string) => !q || label.toLowerCase().includes(q);
   const shots = broll.map((r, i) => ({ r, i })).filter(({ r }) => shows(r.shot.query || "Stock clip"));
   const track = musicLabel(music);
-  const nothing = !shows(name) && !shots.length && !(track && shows(track));
+  const others = more.filter((c) => shows(c.title));
+  const nothing = !shows(name) && !shots.length && !(track && shows(track)) && !others.length;
   return (
     <div>
       <div className="mb-4 flex items-center gap-2">
@@ -83,6 +90,19 @@ export function MediaPanel({
               <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[11px] tabular-nums text-white">{r.at === null ? "not shown" : seconds(r.length)}</span>
             </span>
             <span className="mt-1.5 block truncate text-xs text-gray-1000">{r.shot.query || "Stock clip"}</span>
+          </button>
+        ))}
+        {others.map((c, i) => (
+          <button key={`${c.title}:${i}`} type="button" onClick={c.onOpen} title={`Open “${c.title}” in the editor`} className="text-left">
+            <span className="relative block aspect-[4/5] overflow-hidden rounded-lg bg-black">
+              {/* eslint-disable-next-line @next/next/no-img-element -- YouTube's own thumbnail of the video it was cut from */}
+              <img src={c.thumb} alt="" className="absolute inset-0 size-full object-cover opacity-80 transition-opacity hover:opacity-100" />
+              <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[11px] tabular-nums text-white">{clock(c.length)}</span>
+            </span>
+            <span className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-gray-1000">
+              <Play className="size-3 shrink-0 fill-current text-gray-900" />
+              <span className="truncate">{c.title}</span>
+            </span>
           </button>
         ))}
         {track && shows(track) && (

@@ -8,7 +8,7 @@ import { reelName } from "@/components/reels/labels";
 import { measureVideo } from "@/components/reels/measure";
 import { EmptyWorkspace } from "@/components/reels/empty-workspace";
 import { ReelEditor } from "@/components/reels/reel-editor";
-import { takeChat, takeClip, type HandedChat } from "@/lib/clip-handoff";
+import { clipperClips, clipperOpen, fileName, keepClipperClips, takeChat, takeClip, type ClipperClip, type HandedChat } from "@/lib/clip-handoff";
 import { takePendingClip } from "@/lib/pending-clip";
 
 type Opened = { url: string; name: string; edit: ReelEdit };
@@ -95,6 +95,9 @@ export function LocalEditor() {
   // What was said to Ask AI before the clip (in the empty editor): it carries on in the editor's Ask AI.
   const [chat, setChat] = useState<HandedChat | null>(null);
   const started = useRef(false);
+  // The Clipper's clips cut with this one (this tab), shown in the Library to open in turn.
+  const [batch, setBatch] = useState<ClipperClip[]>([]);
+  const [openPath, setOpenPath] = useState<string | null>(null);
 
   async function hear(file: File) {
     if (file.size > HEAR_MAX_BYTES) return setHearing({ state: "none", why: "This file is too big to caption here. Uploaded clips get their captions from the server." });
@@ -131,10 +134,26 @@ export function LocalEditor() {
     started.current = true;
     const handed = takeClip();
     setChat(takeChat());
+    setBatch(clipperClips());
+    setOpenPath(clipperOpen());
     if (handed) void open(handed);
     else void takePendingClip().then((kept) => (kept ? open(kept.file) : setReading(false)));
   }, []);
   useEffect(() => () => void (clip && URL.revokeObjectURL(clip.url)), [clip]);
+
+  /** Another of the Clipper's clips, from this computer (/api/local/file), in place of this one. */
+  async function openClipper(c: ClipperClip) {
+    if (!window.confirm(`Open “${c.title}”? Changes to the clip open now aren't kept on this computer.`)) return;
+    setReading(true);
+    const res = await fetch("/api/local/file", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path: c.path }) }).catch(() => null);
+    if (!res?.ok) {
+      setReading(false);
+      return window.alert(`Couldn't open that clip. It's in Videos\\Hyped clips: ${fileName(c.path)}`);
+    }
+    await open(new File([await res.blob()], fileName(c.path), { type: res.headers.get("content-type") ?? "video/mp4" }));
+    setOpenPath(c.path);
+    keepClipperClips(batch, c.path);
+  }
 
   if (clip) {
     const { style, look, fonts, emojis, zooms, sfx, hook } = REEL_DEFAULTS;
@@ -161,6 +180,7 @@ export function LocalEditor() {
     ].filter(Boolean);
     return (
       <ReelEditor
+        key={clip.url}
         jobId="local"
         name={reelName(clip.name)}
         options={{ style, look, fonts, emojis, zooms, sfx, hook }}
@@ -174,6 +194,9 @@ export function LocalEditor() {
         askFirst={chat?.ask}
         chatBefore={chat?.messages}
         startOnMedia
+        moreClips={batch
+          .filter((c) => c.path !== openPath)
+          .map((c) => ({ title: c.title, length: c.length, thumb: c.thumb, onOpen: () => void openClipper(c) }))}
       />
     );
   }

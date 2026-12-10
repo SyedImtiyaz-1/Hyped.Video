@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   if (!id || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end - start < 5 || end - start > CLIP_LENGTH.max + 5) {
     return NextResponse.json({ error: "That clip couldn't be read." }, { status: 400 });
   }
-  const title = (typeof body?.title === "string" ? body.title : "Clip").replace(/[^\p{L}\p{N} '&-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 50) || "Clip";
+  const title = (typeof body?.title === "string" ? body.title : "Clip").replace(/[^\p{L}\p{M}\p{N} '&-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 50) || "Clip";
   const dir = join(homedir(), process.platform === "darwin" ? "Movies" : "Videos", "Hyped clips");
   const path = join(dir, `${title} (${id} ${Math.floor(start)}-${Math.ceil(end)}s).mp4`);
   // Cut once: asked again (Edit twice, or Open in editor), the file that's there is used.

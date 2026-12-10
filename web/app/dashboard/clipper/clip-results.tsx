@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import type { ClipMoment } from "@launchreel/core/clipper";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { handClip } from "@/lib/clip-handoff";
+import { handClip, keepClipperClips } from "@/lib/clip-handoff";
+import { ClipPlayer } from "./clip-player";
 import { cn } from "@/lib/cn";
 
 export type ClipVideo = { id: string; title: string; channel: string | null; duration: number };
@@ -40,7 +41,7 @@ function saveCuts(video: string, cuts: Record<number, Cut>) {
 
 /**
  * The moments the Clipper found, as cards: each plays its own stretch of the video in place (YouTube's player, from
- * its start to its end), with its title, times, score, hook and why; tick the ones to keep. Edit cuts each picked clip
+ * its start to its end, on its own 0:00 timeline: clip-player.tsx), with its title, times, score, hook and why; tick the ones to keep. Edit cuts each picked clip
  * (local development: /api/local/clipper/cut saves it to Videos\\Hyped clips) and opens the first in the editor; the
  * others wait here with Open in editor.
  */
@@ -97,7 +98,7 @@ export function ClipResults({ video, clips }: { video: ClipVideo; clips: ClipMom
   }
 
   /** Opens a cut clip in the editor: its file comes from this computer (/api/local/file) and is handed over in memory. */
-  async function openInEditor(i: number, path: string) {
+  async function openInEditor(i: number, path: string, together?: { i: number; path: string }[]) {
     setOpening(i);
     setNote(null);
     const res = await fetch("/api/local/file", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) }).catch(() => null);
@@ -107,25 +108,28 @@ export function ClipResults({ video, clips }: { video: ClipVideo; clips: ClipMom
     }
     const name = decodeURIComponent(res.headers.get("x-file-name") ?? `${clips[i].title}.mp4`);
     handClip(new File([await res.blob()], name, { type: res.headers.get("content-type") ?? "video/mp4" }));
+    // Every clip cut here goes to the editor's Library with it (this tab), to open in turn.
+    const ready = together ?? [...Object.entries(cuts).flatMap(([k, c]) => (c.state === "ready" && Number(k) !== i ? [{ i: Number(k), path: c.path }] : [])), { i, path }].sort((a, b) => a.i - b.i);
+    keepClipperClips(ready.map((r) => ({ title: clips[r.i].title, path: r.path, length: clips[r.i].end - clips[r.i].start, thumb: `https://i.ytimg.com/vi/${video.id}/mqdefault.jpg` })), path);
     router.push("/dashboard/edit/local");
   }
 
-  // Edit: cut every picked clip in order (each a reel of its own), then open the first in the editor.
+  // Edit: cut every picked clip in order (each a reel of its own), then open the first in the editor, the others in its Library.
   async function edit() {
     const order = [...picked].sort((a, b) => a - b);
     if (!order.length || working) return;
     // The live site finds clips; cutting them into projects there is the Clipper's next step (docs/CLIPPER.md).
     if (process.env.NODE_ENV === "production") return setNote("Turning clips into projects is coming with the next update. Your picks stay here.");
     setNote(null);
-    let first: { i: number; path: string } | null = null;
+    const done: { i: number; path: string }[] = [];
     for (const [k, i] of order.entries()) {
       setWorking({ at: k + 1, of: order.length });
       setNow(Date.now());
       const path = await cutOne(i);
-      if (path && !first) first = { i, path };
+      if (path) done.push({ i, path });
     }
     setWorking(null);
-    if (first) await openInEditor(first.i, first.path);
+    if (done.length) await openInEditor(done[0].i, done[0].path, done);
     else setNote("None of the clips could be cut. Try again in a moment.");
   }
 
@@ -136,7 +140,7 @@ export function ClipResults({ video, clips }: { video: ClipVideo; clips: ClipMom
     <section className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-gray-1000">{clips.length} clips found</h2>
+          <h2 className="text-lg font-semibold text-gray-1000">{clips.length} {clips.length === 1 ? "clip" : "clips"} found</h2>
           <p className="truncate text-sm text-gray-900">
             {video.title}
             {video.channel ? ` · ${video.channel}` : ""} · {clock(video.duration)}
@@ -156,13 +160,7 @@ export function ClipResults({ video, clips }: { video: ClipVideo; clips: ClipMom
             <li key={`${c.start}-${c.end}`} className={cn("overflow-hidden rounded-2xl border bg-background-100 transition-colors", on ? "border-brand" : "border-gray-alpha-400")}>
               <div className="relative aspect-video bg-black">
                 {playing === i ? (
-                  <iframe
-                    title={c.title}
-                    src={`https://www.youtube-nocookie.com/embed/${video.id}?start=${Math.floor(c.start)}&end=${Math.ceil(c.end)}&autoplay=1&rel=0&modestbranding=1`}
-                    allow="autoplay; encrypted-media; picture-in-picture"
-                    allowFullScreen
-                    className="absolute inset-0 size-full"
-                  />
+                  <ClipPlayer video={video.id} start={c.start} end={c.end} title={c.title} />
                 ) : (
                   <button type="button" onClick={() => setPlaying(i)} className="group absolute inset-0" aria-label={`Play ${c.title}`}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- YouTube's own thumbnail */}
