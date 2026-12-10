@@ -1085,7 +1085,15 @@ async function findClips(env: Env, input: unknown): Promise<FoundClips> {
   if (!env.OPENAI_API_KEY) return { error: "Finding clips isn't set up yet.", status: 503 };
   const id = String((input as { id?: unknown } | null)?.id ?? "");
   if (!/^[\w-]{11}$/.test(id)) return { error: "That doesn't look like a YouTube video link.", status: 400 };
-  return findYouTubeClips(id, REEL_PLAN_MODEL, async (request) => {
+  // A video's moments are kept a day (in the bucket under cache/, which serveMedia never serves): asked again, by anyone,
+  // YouTube isn't asked again, which keeps our requests to it few (it limits busy server IPs).
+  const cacheKey = `cache/clipper/${id}.json`;
+  const cached = await env.VIDEOS.get(cacheKey).catch(() => null);
+  if (cached && Date.now() - cached.uploaded.getTime() < CLIPPER_CACHE_MS) {
+    const kept = (await cached.json().catch(() => null)) as FoundClips | null;
+    if (kept && "clips" in kept) return kept;
+  }
+  const found = await findYouTubeClips(id, REEL_PLAN_MODEL, async (request) => {
     const res = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: { authorization: `Bearer ${env.OPENAI_API_KEY}`, "content-type": "application/json" },
@@ -1096,7 +1104,11 @@ async function findClips(env: Env, input: unknown): Promise<FoundClips> {
     const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
     return body.choices?.[0]?.message?.content ?? "";
   });
+  if ("clips" in found) await env.VIDEOS.put(cacheKey, JSON.stringify(found), { httpMetadata: { contentType: "application/json" } }).catch(() => {});
+  return found;
 }
+
+const CLIPPER_CACHE_MS = 24 * 3600 * 1000;
 
 /** Stock footage for a search: clips, or why there are none (`status`: 503 not set up, 429 the library's rate limit, 502 it failed). */
 export type BrollSearch = { clips: BrollClip[]; error?: string; status?: 429 | 502 | 503 };

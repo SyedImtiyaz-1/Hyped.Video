@@ -50,7 +50,20 @@ export function pickCaptionTrack(tracks: readonly Track[]): Track | null {
   );
 }
 
+const botCheck = (p: Player | null) => /bot/i.test(p?.playabilityStatus?.reason ?? "");
+
+/**
+ * The player's answer: each client in turn; and when YouTube asks to confirm it isn't a bot (it limits busy server IPs
+ * for a while, then lets them through), once more after a short wait.
+ */
 async function askPlayer(id: string): Promise<Player | null> {
+  const first = await askClients(id);
+  if (!botCheck(first)) return first;
+  await new Promise((r) => setTimeout(r, 2500));
+  return (await askClients(id)) ?? first;
+}
+
+async function askClients(id: string): Promise<Player | null> {
   let last: Player | null = null;
   for (const client of CLIENTS) {
     const res = await fetch(PLAYER, {
@@ -73,7 +86,7 @@ export async function readYouTubeCaptions(id: string): Promise<ClipperVideo> {
   if (!player) throw new Refused("YouTube didn't answer. Try again in a moment.", 502);
   const state = player.playabilityStatus?.status;
   if (state !== "OK") {
-    if (/bot/i.test(player.playabilityStatus?.reason ?? "")) throw new Refused("YouTube is busy right now. Try again in a few minutes.", 503);
+    if (botCheck(player)) throw new Refused("YouTube is limiting our servers right now. Try again in a minute.", 503);
     throw new Refused("That video is private, removed or age-restricted, so it can't be read.", 422);
   }
   const details = player.videoDetails ?? {};
