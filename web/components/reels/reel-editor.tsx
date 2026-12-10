@@ -40,7 +40,7 @@ import { FiltersPanel } from "./filters-panel";
 import { FontPicker } from "./font-picker";
 import { LiveCaptions, lineAt } from "./live-captions";
 import { LookEditor } from "./look-editor";
-import { MediaPanel, shapeName } from "./media-panel";
+import { MediaPanel, shapeName, type MoreClip } from "./media-panel";
 import { PictureLayers, useVideoFilter, viewTransform } from "./picture-layers";
 import { ReelTimeline, videoClips, type TimelineDrag, type TimelineItem, type TimelineMenuItem } from "./reel-timeline";
 import { CuePlayer, MusicPlayer, preloadSounds, TrackPlayer } from "./sfx-player";
@@ -171,6 +171,7 @@ export function ReelEditor({
   local = false,
   heard,
   notice,
+  moreClips,
 }: {
   jobId: string;
   name: string;
@@ -201,6 +202,8 @@ export function ReelEditor({
   heard?: ReelEdit["words"] | null;
   /** Notes over the editor, under its bar (a local clip's: why it isn't uploaded, its captions on the way). */
   notice?: React.ReactNode;
+  /** The Clipper's other clips cut with this one, in the Library: a click opens one (a local clip's editor). */
+  moreClips?: MoreClip[];
 }) {
   const router = useRouter();
   const [history, setHistory] = useState<History>({ past: [], present: { options, edit }, future: [] });
@@ -1729,6 +1732,7 @@ export function ReelEditor({
                 setTab("Audio");
                 setTimelinePick({ kind: "music" });
               }}
+              more={moreClips}
             />
           )}
 

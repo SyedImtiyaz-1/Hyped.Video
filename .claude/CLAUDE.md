@@ -335,6 +335,15 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   `ReelAssistant.findClips` (the model key) live, the dev server locally; render deploys before web. A 14-minute TED
   talk: 9 clips in 11 s. Edit on the live site says "coming with the next update": cutting needs the video itself
   downloaded, a separate decision (a download test from Cloudflare was stopped by Claude Code's permission check).
+  Merged as PR #35 and live the same day (Find clips works on hyped.video). Then (Taibanaz: a 5-minute qawwali gave one
+  clip, "acche scene ke multiple clips chahiye"): about one clip a minute asked for (`clipTarget`, 2 to 12), moments in
+  music and performances from the [Music]/[Applause] markers and lyrics (automatic captions may be in the wrong
+  language), and clip edges between caption lines kept (they were snapped to lines and dropped as too short). The
+  qawwali gave 5, the TED talk 12. A clip's card plays only its stretch, on its own 0:00 bar (`clip-player.tsx`: YouTube's
+  IFrame API without its controls). Clips cut together all show in the local editor's Library (`keepClipperClips` in
+  `lib/clip-handoff.ts`, this tab), a click opening one (the open one's edits aren't kept: one clip a project), and
+  Hindi titles keep their vowel signs in file names (\p{M}). From 10 Dec she tries each change in the local demo before
+  a PR is opened (merges auto-deploy).
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket
