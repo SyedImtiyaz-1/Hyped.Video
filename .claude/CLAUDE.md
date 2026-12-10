@@ -496,6 +496,13 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   minutes: only changed layers); `hyped-web` connected to `SyedImtiyaz-1/Hyped.Video` in Workers Builds (main, `npm ci`,
   `npm run deploy:web`, previews off, the build variable, build caching). Connecting doesn't build: the next merge does.
   `/admin` (Skills) shows the live commit, its time and Auto or Manual (`app/admin/live-version.tsx`, `DEPLOY_*` vars).
+  The first auto-deploy (PR #32, `ca6d6e88`, 2.5 min) worked; OpenNext runs wrangler through a shell, so the commit
+  title's "#" cut the vars (PR #33: title base64url, unsafe values refused). Taibanaz's production account is
+  tk450018@gmail.com; she and Syed are in ADMIN_USER_IDS. Render auto-deploy and build alerts (branch
+  `launch/render-auto-deploy`): `render/wrangler.jsonc` names the pushed runner image by digest (`npm run image:runner`
+  with Docker when runner changes), `npm run deploy:render` needs no Docker, hyped-render gets its own Workers Builds
+  (watch paths = `RENDER_PATHS`), web's build waits until render's file fingerprint (`/version`) matches its own, and
+  failed builds email ALERT_EMAIL through the `hyped-builds` queue. Settings and steps in `docs/DEPLOY.md`.
 
 ## Local development
 - macOS: `npm run dev:all` (database, render Worker on 8787, site on 3001). See `LOCAL_TESTING.md`.

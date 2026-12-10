@@ -1,7 +1,8 @@
 # Render container for one video job, built on Cloudflare's Sandbox base image
 # (Ubuntu 22.04, Node 22, linux/amd64, Sandbox control server on port 3000).
 # The tag must match the @cloudflare/sandbox version in ../render/package.json exactly.
-# Built and pushed by `wrangler deploy` from ../render. Build context: this folder.
+# Built and pushed by `npm run image:runner` (scripts/runner-image.mjs, Docker), which names the pushed image by digest
+# in ../render/wrangler.jsonc. Build context: this folder.
 FROM docker.io/cloudflare/sandbox:0.12.10
 
 # What brag-slim reaches for: FFmpeg, Python, git, fonts. Chromium comes from Playwright below.

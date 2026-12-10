@@ -1,37 +1,67 @@
 # Deploying hyped.video
 
-Web deploys itself from Cloudflare on every merge to `main` (Workers Builds, below). Render's container image is
-pushed from a laptop with Docker, before merging anything that changes it. The database is always updated by hand,
-first. Deploys stay on Cloudflare (Syed, 7 Dec: not GitHub Actions). Written 5 Dec 2026, for the first deploy since early
-November (PRs #16 to #30); Workers Builds added 7 Dec.
+Web and render deploy themselves from Cloudflare on a merge to `main` (Workers Builds, below); render goes first.
+Only two things stay by hand: the runner's container image (pushed from a computer with Docker when `runner/`
+changes) and the database (updated first). Deploys stay on Cloudflare (Syed, 7 Dec: not GitHub Actions). Written 5 Dec
+2026 for the first deploy since early November (PRs #16 to #30); Workers Builds added 7–8 Dec.
 
-## Auto-deploy of web (Cloudflare Workers Builds)
+## Auto-deploy (Cloudflare Workers Builds)
 
-Workers & Pages → `hyped-web` → Settings → Build → Connect → GitHub, repository `SyedImtiyaz-1/Hyped.Video` (the repo's
-owner approves Cloudflare's GitHub app once). Settings:
+Each Worker: Workers & Pages → the Worker → Settings → Builds → Git repository → Connect → GitHub account
+`SyedImtiyaz-1` (not MemoAgent), repository `Hyped.Video`. Then:
 
-- Production branch `main`; builds for other branches off (they would deploy too).
-- Root directory `/`. Build command `npm ci`. Deploy command `npm run deploy:web`.
-- Build variable `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` = the live `pk_live_…` (public; no secret is needed: the Worker
-  keeps its own). `deploy-web.mjs` takes `NEXT_PUBLIC_*` build variables as it takes `web/.env.production.local`, and
-  deploys nothing without the live key.
-- Build watch paths: include `web/*`, `packages/core/*`, `scripts/deploy-web.mjs`, `package.json`,
-  `package-lock.json`, so a change to render or docs alone doesn't redeploy web.
+| | `hyped-web` | `hyped-render` |
+|---|---|---|
+| Production branch | `main` | `main` |
+| Preview builds | off | off |
+| Build command | `npm ci` | `npm ci` |
+| Deploy command | `npm run deploy:web` | `npm run deploy:render` |
+| Path | `/` | `/` |
+| Build variables | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` = the live `pk_live_…` (public) | none |
+| Build watch paths | none (every merge) | `render/*`, `runner/*`, `packages/core/*`, `package.json`, `package-lock.json`, `scripts/deploy-render.mjs`, `scripts/render-source.mjs` (as `RENDER_PATHS`) |
+| Build caching | on | on |
+
+How the two keep their order:
+
+- `scripts/render-source.mjs` fingerprints render's files (git's hashes of `RENDER_PATHS`). Render's deploy records it,
+  with the commit, as `DEPLOY_SOURCE`/`DEPLOY_COMMIT`, served at `https://media.hyped.video/version`.
+- Web's build computes the same fingerprint from its checkout. Equal: render already runs that code, web deploys at
+  once. Different (the merge changed render): web waits, up to 14 minutes, for render's build to deploy it, and deploys
+  nothing if it doesn't come (both keep their versions). Build variable `SKIP_RENDER_WAIT=1` on `hyped-web` skips the
+  wait in an emergency.
+- A merge that doesn't touch render's files doesn't redeploy render, so videos being made aren't disturbed.
+- Secrets aren't in builds: each Worker keeps its own (`npm run secrets`). `deploy-web.mjs` takes `NEXT_PUBLIC_*` build
+  variables as it takes `web/.env.production.local`, and deploys nothing without the live Clerk key.
+
+When `runner/` changes (what's inside the container):
+
+```
+npm run image:runner      # on a computer with Docker (Windows: inside WSL, with Docker Desktop's WSL integration on)
+```
+
+It builds the runner, builds and pushes its image (only the changed layers go up) and writes the new
+`registry.cloudflare.com/…/hyped-render-videosandbox@sha256:…` into `render/wrangler.jsonc`. Commit that file in the
+same PR: merging deploys render with the new image. A PR that changes `runner/` without it deploys the old image.
+
+Failed builds: Cloudflare publishes each build's events to the queue `hyped-builds` (an event subscription per Worker);
+render reads it and emails `ALERT_EMAIL` when a build fails or is canceled (`render/src/build-alerts.ts`). Set up once:
+
+```
+npx wrangler queues create hyped-builds
+npx wrangler queues subscription create hyped-builds --source workersBuilds.worker --worker-name hyped-web --events build.failed,build.canceled
+npx wrangler queues subscription create hyped-builds --source workersBuilds.worker --worker-name hyped-render --events build.failed,build.canceled
+```
 
 Rules that come with it:
 
-- **Render first.** A PR that changes `render/`, `runner/` or `packages/core/` merges only after render is deployed
-  (section 2), since a merge deploys web at once and web calls render's methods.
 - **Schema first.** A PR that changes `packages/core/prisma/schema.prisma` merges only after section 1.
-- **A broken deploy:** Workers & Pages → `hyped-web` → Deployments → the version before → Rollback. Then fix and merge.
+- **Runner image in the PR.** A PR that changes `runner/` carries the `render/wrangler.jsonc` from `npm run image:runner`.
+- **A broken deploy:** Workers & Pages → the Worker → Deployments → the version before → Rollback. Then fix and merge.
 - What's live: `/admin` (Skills, for ADMIN_USER_IDS) shows "Live: <commit> <title> · <time> · Auto | Manual" from the
   `DEPLOY_*` vars `deploy-web.mjs` sets: Auto is Cloudflare's build on a merge, Manual is `npm run deploy:web` by hand.
-- Builds and their logs: `hyped-web` → Deployments (Build history). 6,000 build minutes a month come with Workers Paid;
-  a web build takes minutes.
-
-Render's Worker code could deploy the same way once `render/wrangler.jsonc` names a pushed image
-(`registry.cloudflare.com/<account>/<image>@sha256:…`) instead of the Dockerfile, which Workers Builds can't build;
-the image itself is still pushed from a laptop when `runner/` changes (only its changed layers go up). Not done yet.
+  Render's is at `https://media.hyped.video/version`.
+- Builds and their logs: the Worker → Deployments (Build history). 6,000 build minutes a month come with Workers Paid;
+  a web build takes about 3 minutes, render's about 2.
 
 ## Before you start
 
@@ -41,7 +71,7 @@ the image itself is still pushed from a laptop when `runner/` changes (only its 
   (production has failed this way since 2 Nov; the last video that worked was on 5 Oct).
 - **wrangler signed in to the Hyped account only** (`npx wrangler login`, tick only the account that holds `hyped-web`
   and `hyped-render`; `npx wrangler whoami` shows it). The same account holds Memoagent: deploy only the two Hyped Workers.
-- **Docker running** (render's container image is built locally).
+- **Docker running**, only for `npm run image:runner`.
 - **`main` up to date** (`git checkout main && git pull`).
 - **The live Clerk publishable key** in `web/.env.production.local` (git-ignored) as
   `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_live_…`. It's public: every page of hyped.video carries it. The secret key isn't
@@ -59,14 +89,14 @@ the image itself is still pushed from a laptop when `runner/` changes (only its 
    The old site ignores new columns and tables, so this step breaks nothing.
 3. Undo: the backup branch (Neon can restore `production` from it).
 
-## 2. Render
+## 2. Render by hand (only when Workers Builds can't)
 
 ```
 npm run deploy:render
 ```
 
-Builds the runner, builds the container image with Docker, deploys `hyped-render`. If it fails, stop: the web is
-unchanged and keeps working with the render version already there.
+Deploys `hyped-render` with the image `render/wrangler.jsonc` names (no Docker), from committed files only. If it
+fails, stop: the web is unchanged and keeps working with the render version already there.
 Undo: `npx wrangler rollback <version-id> --name hyped-render` (the version noted above).
 
 ## 3. Web by hand (after render: the web Worker binds to render's workflow and calls its new methods)

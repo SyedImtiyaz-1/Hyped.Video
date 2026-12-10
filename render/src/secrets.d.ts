@@ -11,6 +11,11 @@ interface Env {
   /** Stock B-roll in reels: a Pexels key (`npm run pexels-key`) or a Pixabay key (`npm run pixabay-key`). Without either, reels have no B-roll. */
   PEXELS_API_KEY?: string;
   PIXABAY_API_KEY?: string;
+  /** What this deploy is (scripts/deploy-render.mjs passes them as vars): the commit, the fingerprint of render's files
+   * (scripts/render-source.mjs), and when. Empty before 8 Dec 2026. */
+  DEPLOY_COMMIT?: string;
+  DEPLOY_SOURCE?: string;
+  DEPLOY_AT?: string;
 }
 declare namespace Cloudflare {
   interface Env {
@@ -20,5 +25,8 @@ declare namespace Cloudflare {
     DEV_START_TOKEN: string;
     PEXELS_API_KEY?: string;
     PIXABAY_API_KEY?: string;
+    DEPLOY_COMMIT?: string;
+    DEPLOY_SOURCE?: string;
+    DEPLOY_AT?: string;
   }
 }

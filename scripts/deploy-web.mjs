@@ -20,6 +20,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { renderSource } from "./render-source.mjs";
 
 // The site's address (the routes in web/wrangler.jsonc). APP_URL=… overrides it, e.g. for a workers.dev-only deploy.
 const APP_URL = process.env.APP_URL ?? "https://hyped.video";
@@ -134,6 +136,31 @@ const deploy = {
   // A deploy by hand from a copy with edits not committed runs code that no commit holds.
   DEPLOY_EDITED: git("status", "--porcelain", "--untracked-files=no") ? "1" : "",
 };
+// Render first: on a merge that changes render, Cloudflare builds web and render at the same time, and web calls
+// render's methods. So web's build compares render's files here with what render runs (/version's fingerprint,
+// scripts/render-source.mjs): equal, it deploys at once; different, it waits for render's build to deploy them, and
+// deploys nothing if that never happens (render's build failed: both keep their versions). SKIP_RENDER_WAIT=1 as a
+// build variable turns this off in an emergency.
+if (process.env.WORKERS_CI === "1" && process.env.SKIP_RENDER_WAIT !== "1") {
+  const want = renderSource(fileURLToPath(ROOT));
+  const until = Date.now() + 14 * 60_000; // a build may run 20 minutes, and web's own takes 2–3
+  for (;;) {
+    const live = await fetch("https://media.hyped.video/version", { signal: AbortSignal.timeout(10_000) })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (live?.source === want) {
+      console.log(`Render runs these files (${want}, deployed from ${live.commit?.slice(0, 7) ?? "?"}): deploying web.`);
+      break;
+    }
+    if (Date.now() > until) {
+      console.error(`
+Render runs ${live?.source ?? "unknown files"}, not this merge's ${want}: its build failed or hasn't finished. Web not deployed (render goes first); hyped.video keeps its version.`);
+      process.exit(1);
+    }
+    console.log(`Waiting for render to deploy this merge's files (${want}; it runs ${live?.source ?? "?"})…`);
+    await new Promise((r) => setTimeout(r, 20_000));
+  }
+}
 console.log(`Deploying ${deploy.DEPLOY_COMMIT.slice(0, 7) || "an unknown commit"} (${deploy.DEPLOY_BY}).`);
 // OpenNext runs wrangler with `shell: true`, so a value with a space, "#", a quote or a bracket would be split or cut
 // (8 Dec 2026: "Merge pull request #32 …" became DEPLOY_TITLE "Merge", and everything after "#" was dropped). Values
