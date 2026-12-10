@@ -10,7 +10,9 @@
 	"containers": [
 		{
 			"class_name": "VideoSandbox",
-			"image": "../runner/Dockerfile",
+			// The runner's image, already pushed (npm run image:runner builds it from ../runner/Dockerfile with Docker, pushes
+			// it and writes its digest here), so a deploy needs no Docker: Cloudflare's build deploys render on every merge.
+			"image": "registry.cloudflare.com/5c31a288d49caf0e2d9ae90cd98543f0/hyped-render-videosandbox@sha256:73fb353a0a372bfa21b7303eb7dce3f3201cb73bf81070aed6b5634c4ebc27b7",
 			"instance_type": "standard-4",
 			"max_instances": 20, // raise with your model provider rate limits; see docs/ARCHITECTURE.md
 			// A deploy replaces running containers; give in-flight renders up to 40 minutes to finish.
@@ -104,6 +106,11 @@
 	"send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["videos@notify.hyped.video"] }],
 	// Secrets (npx wrangler secret put ANTHROPIC_API_KEY / OPENAI_API_KEY): used only by the egress handlers,
 	// never sent into containers.
+	// Cloudflare's build events for hyped-web and hyped-render (event subscriptions): a failed build emails ALERT_EMAIL
+	// (src/build-alerts.ts). Created with: npx wrangler queues create hyped-builds, then a subscription per Worker.
+	"queues": {
+		"consumers": [{ "queue": "hyped-builds", "max_batch_size": 10, "max_retries": 3 }]
+	},
 	"observability": {
 		"enabled": true
 	}

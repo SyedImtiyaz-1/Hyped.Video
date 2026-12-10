@@ -12,6 +12,7 @@
 // Reels (job.kind "reel") take the same route with no agent: the customer's upload goes from R2 into the container,
 // where runner/src/reel.ts captions and edits it in a few minutes.
 import { getSandbox, Sandbox } from "@cloudflare/sandbox";
+import { handleBuildEvents } from "./build-alerts";
 import { WorkerEntrypoint, WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { sendFailureAlert, sendJobEmail } from "./email";
@@ -1105,6 +1106,11 @@ export default {
         return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status: 502 });
       }
     }
+    // What this Worker runs (scripts/deploy-render.mjs sets these): web's build waits until `source` matches its own
+    // checkout's, so render is deployed first when a merge changes it (docs/DEPLOY.md).
+    if (request.method === "GET" && url.pathname === "/version") {
+      return Response.json({ commit: env.DEPLOY_COMMIT || null, source: env.DEPLOY_SOURCE || null, at: env.DEPLOY_AT || null });
+    }
     if (url.pathname.startsWith("/dev/files/")) return devFiles(request, env, decodeURIComponent(url.pathname.slice("/dev/files/".length)));
     if (request.method === "GET" && url.pathname.startsWith("/media/")) return serveMedia(request, env, decodeURIComponent(url.pathname.slice(7)));
     if (request.method === "GET" && url.pathname.startsWith("/jobs/")) return serveMedia(request, env, decodeURIComponent(url.pathname.slice(1)));
@@ -1121,6 +1127,11 @@ export default {
       return Response.json({ ok: true });
     }
     return new Response("render worker: ok");
+  },
+
+  // Cloudflare's build events (the hyped-builds queue): an email when a build of web or render fails.
+  async queue(batch, env) {
+    await handleBuildEvents(batch, env);
   },
 
   // Safety net: if a workflow died without finishing, fail and refund the job and free its container.

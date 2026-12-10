@@ -17,6 +17,8 @@ export function LiveVersion() {
   const when = at && !Number.isNaN(at.getTime())
     ? at.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) + " IST"
     : null;
+  // The title comes base64url-encoded (deploy-web.mjs: it goes through a shell on its way to the Worker).
+  const title = process.env.DEPLOY_TITLE ? Buffer.from(process.env.DEPLOY_TITLE, "base64url").toString("utf8") : "";
   const auto = process.env.DEPLOY_BY === "auto";
   const edited = process.env.DEPLOY_EDITED === "1";
   return (
@@ -26,7 +28,7 @@ export function LiveVersion() {
       <a href={`${REPO}/commit/${commit}`} target="_blank" rel="noreferrer" className="font-mono text-gray-1000 hover:underline">
         {commit.slice(0, 7)}
       </a>
-      {process.env.DEPLOY_TITLE && <span className="min-w-0 max-w-[40ch] truncate">{process.env.DEPLOY_TITLE}</span>}
+      {title && <span className="min-w-0 max-w-[40ch] truncate">{title}</span>}
       {when && <span>· {when}</span>}
       <span>·</span>
       <span title={auto ? "Deployed by Cloudflare's build on a merge to main" : "Deployed by hand with npm run deploy:web"}>
