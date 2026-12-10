@@ -350,7 +350,16 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   last layer, `--js-runtimes node`) or cuts the long upload with FFmpeg, stores it as the reel's upload and carries on
   as a reel; the editor opens on the first. Tested in the runner image from her PC (a 48 s TED clip in 59 s, 1080p);
   from Cloudflare untested until live ("Clip download failed" refunds and says to upload instead). Upload's Find clips
-  (browser audio, Whisper) comes next.
+  (browser audio, Whisper) comes next. PR #37 merged and live on 10 Dec; the first live Edit failed as feared: YouTube answers
+  Cloudflare's containers "Sign in to confirm you're not a bot" (also: yt-dlp warns the image's Python 3.10 is old).
+  Recommended against a residential proxy or cookies (YouTube's terms); Syed told (his call). Same day (branch
+  `launch/clipper-edit-upload`): Edit on the live site asks for the customer's file of the video (checked against the
+  YouTube video's length, uploaded once a tab), and each clip is cut from it (cutClip's FFmpeg path; `/api/clipper/edit`
+  now takes `key`, no YouTube download). Find clips also met the bot check that afternoon, then passed again: YouTube limits busy server
+  IPs for a while. So: a second round of the player call after 2.5 s, and render keeps a video's moments a day
+  (`cache/clipper/<id>.json`). Syed asked (Slack, 10 Dec) whether to take a residential proxy for links (~$0.10 a clip,
+  against YouTube's terms); his call. Next: upload → find (Whisper in the container) → edit, 3 finds a day each, 5 clips
+  a batch (her "aap btao").
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket

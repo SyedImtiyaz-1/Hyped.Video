@@ -1,13 +1,17 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { CLIP_LENGTH, CLIP_MAX } from "@launchreel/core/clipper";
-import { creditsForReel, grantCredits, REEL_DEFAULTS, spendCredits, youtubeClipKey, type ReelJob } from "@launchreel/core";
+import { CLIP_BATCH_MAX, CLIP_LENGTH } from "@launchreel/core/clipper";
+import { creditsForReel, grantCredits, REEL_DEFAULTS, REEL_MAX_BYTES, spendCredits, type ReelJob } from "@launchreel/core";
 import { getDb, startRender } from "@/lib/db";
 import { isDemo } from "@/lib/demo";
+import { looksLikeVideo, ownsUploadKey, uploadStore } from "@/lib/reel-uploads";
 import { requireUser } from "@/lib/user";
 
 const Body = z.object({
+  // The YouTube video the clips were found in, and the customer's own file of it, uploaded (/api/reels/uploads):
+  // YouTube doesn't let servers download, so the clips are cut from the upload.
   video: z.string().regex(/^[\w-]{11}$/),
+  key: z.string().max(200),
   // The customer's tick on the Clipper page: the video is theirs to clip.
   owned: z.literal(true),
   clips: z
@@ -19,17 +23,18 @@ const Body = z.object({
       }),
     )
     .min(1)
-    .max(CLIP_MAX),
+    .max(CLIP_BATCH_MAX),
 });
 
 /** How many videos a customer may have in the making at once when the Clipper starts a batch (a reel alone allows 3). */
 const CLIPPER_ACTIVE_MAX = 15;
 
 /**
- * The Clipper's Edit on the live site (docs/CLIPPER.md): each picked clip of a YouTube video becomes a reel of its own,
- * charged as a reel of its length. The render container downloads only the clip's stretch (cutClip), then makes the reel
- * as from an upload; the editor opens on the first while it's made, the others wait in Projects. Credits run out part
- * way: the clips started so far stay, and the answer says how many didn't start.
+ * The Clipper's Edit on the live site (docs/CLIPPER.md): each picked clip becomes a reel of its own, charged as a reel
+ * of its length. The clips were found in a YouTube video; YouTube blocks downloads from servers ("confirm you're not a
+ * bot", tested 10 Dec 2026), so the customer uploads their file of it and the render container cuts each clip from
+ * that (cutClip), then makes the reel as from an upload. The editor opens on the first while it's made; the others wait
+ * in Projects. Credits run out part way: the clips started so far stay, and the answer says how many didn't start.
  */
 export async function POST(req: Request) {
   if (isDemo) return NextResponse.json({ error: "This is the demo. Cutting clips into projects needs the live site." }, { status: 403 });
@@ -37,12 +42,18 @@ export async function POST(req: Request) {
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     const owned = parsed.error.issues.some((i) => i.path[0] === "owned");
-    return NextResponse.json({ error: owned ? "Tick that the video is yours to clip first." : "Those clips couldn't be read." }, { status: 400 });
+    const many = parsed.error.issues.some((i) => i.path[0] === "clips" && i.code === "too_big");
+    return NextResponse.json({ error: owned ? "Tick that the video is yours to clip first." : many ? `Pick up to ${CLIP_BATCH_MAX} clips at a time.` : "Those clips couldn't be read." }, { status: 400 });
   }
-  const { video, clips } = parsed.data;
+  const { clips, key } = parsed.data;
+  if (!ownsUploadKey(user.id, key)) return NextResponse.json({ error: "Upload not found" }, { status: 404 });
   if (clips.some((c) => c.end - c.start < CLIP_LENGTH.min - 3 || c.end - c.start > CLIP_LENGTH.max + 5)) {
     return NextResponse.json({ error: `Clips are ${CLIP_LENGTH.min} to ${CLIP_LENGTH.max} seconds long.` }, { status: 400 });
   }
+
+  const upload = await (await uploadStore()).head(key);
+  if (!upload) return NextResponse.json({ error: "We couldn't find your upload. Please upload the video again." }, { status: 404 });
+  if (upload.size > REEL_MAX_BYTES || !looksLikeVideo(upload.start)) return NextResponse.json({ error: "That file isn't a video we can read. Upload an MP4, MOV or WebM." }, { status: 415 });
 
   const db = await getDb();
   const active = await db.job.count({ where: { userId: user.id, status: { in: ["QUEUED", "RUNNING"] } } });
@@ -63,13 +74,13 @@ export async function POST(req: Request) {
       ...REEL_DEFAULTS,
       look: {},
       fonts: [...REEL_DEFAULTS.fonts],
-      key: youtubeClipKey(video),
+      key,
       fileName: `${title}.mp4`,
       bytes: 0,
       durationSec: length,
       width: null,
       height: null,
-      clip: { start: c.start, end: c.end, youtube: video },
+      clip: { start: c.start, end: c.end },
     };
     const job = await db.job.create({
       data: {

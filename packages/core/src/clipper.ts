@@ -12,6 +12,8 @@ export const CLIP_LENGTH = { min: 15, max: 60 } as const;
 /** How many moments a video gets at most, and the longest video the Clipper reads (minutes). */
 export const CLIP_MAX = 12;
 export const CLIPPER_MAX_MINUTES = 60;
+/** How many clips one Edit makes into projects at once, so a batch never crowds the render containers for everyone. */
+export const CLIP_BATCH_MAX = 5;
 
 /**
  * YouTube's json3 captions as lines: each event with text, its words joined, line breaks to spaces. Events of only
