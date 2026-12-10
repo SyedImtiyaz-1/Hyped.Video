@@ -53,3 +53,8 @@ RUN useradd --create-home agent && mkdir -p /workspace /home/agent/.codex && cho
 # Worker answers with the real API key added. No key and no extra certificate setup are needed in this image.
 
 # Keep the base image's ENTRYPOINT: the Sandbox control server must keep running.
+
+# The Clipper's YouTube links (docs/CLIPPER.md): yt-dlp downloads only a picked clip's stretch (render's cutClip), in a
+# Python environment of its own; Node (above) runs YouTube's player code for it. Last, so a new yt-dlp rebuilds only this.
+RUN python3 -m venv /opt/ytdlp && /opt/ytdlp/bin/pip install --no-cache-dir --default-timeout=120 --retries 10 "yt-dlp[default]" \
+    && /opt/ytdlp/bin/yt-dlp --version

@@ -118,9 +118,26 @@ export function ClipResults({ video, clips }: { video: ClipVideo; clips: ClipMom
   async function edit() {
     const order = [...picked].sort((a, b) => a - b);
     if (!order.length || working) return;
-    // The live site finds clips; cutting them into projects there is the Clipper's next step (docs/CLIPPER.md).
-    if (process.env.NODE_ENV === "production") return setNote("Turning clips into projects is coming with the next update. Your picks stay here.");
     setNote(null);
+    // The live site: each picked clip becomes a reel project (/api/clipper/edit; the render container downloads only its
+    // stretch), and the editor opens on the first while it's made; the others wait in Projects.
+    if (process.env.NODE_ENV === "production") {
+      setWorking({ at: 1, of: order.length });
+      setNow(Date.now());
+      const res = await fetch("/api/clipper/edit", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ video: video.id, owned: true, clips: order.map((i) => ({ start: clips[i].start, end: clips[i].end, title: clips[i].title })) }),
+      }).catch(() => null);
+      const body = (await res?.json().catch(() => null)) as { ids?: string[]; note?: string; error?: string; upgrade?: boolean } | null;
+      if (!res?.ok || !body?.ids?.length) {
+        setWorking(null);
+        if (body?.upgrade) return router.push("/dashboard/billing");
+        return setNote(body?.error ?? "That didn't work. Try again in a moment.");
+      }
+      router.push(`/dashboard/videos/${body.ids[0]}/edit`);
+      return;
+    }
     const done: { i: number; path: string }[] = [];
     for (const [k, i] of order.entries()) {
       setWorking({ at: k + 1, of: order.length });
