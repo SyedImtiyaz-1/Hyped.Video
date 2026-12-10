@@ -18,7 +18,7 @@ Each Worker: Workers & Pages → the Worker → Settings → Builds → Git repo
 | Deploy command | `npm run deploy:web` | `npm run deploy:render` |
 | Path | `/` | `/` |
 | Build variables | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` = the live `pk_live_…` (public) | none |
-| Build watch paths | none (every merge) | `render/*`, `runner/*`, `packages/core/*`, `package.json`, `package-lock.json`, `scripts/deploy-render.mjs`, `scripts/render-source.mjs` (as `RENDER_PATHS`) |
+| Build watch paths | none (every merge) | `render/**`, `runner/**`, `packages/core/**`, `package.json`, `package-lock.json`, `scripts/deploy-render.mjs`, `scripts/render-source.mjs` (as `RENDER_PATHS`; one per chip, no `*`) |
 | Build caching | on | on |
 
 How the two keep their order:
