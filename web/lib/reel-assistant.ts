@@ -5,6 +5,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { parseProjectAnswer, projectChatRequest, type ProjectAnswer, type ProjectChatInput } from "@launchreel/core/project-chat";
 import type { ChatFrame, ChatTurn } from "@launchreel/core";
 import type { AgentTurn, AgentTurnInput } from "@launchreel/core/agent-models";
+import type { FoundClips } from "@launchreel/core/youtube";
 import { anthropicKey, localCompletion, openaiBase, openaiKey } from "./local-openai";
 
 export type AssistantAnswer = { reply: string; ops: unknown[]; inputTokens: number; outputTokens: number };
@@ -18,6 +19,7 @@ declare global {
       projectChat(input: ProjectChatInput): Promise<ProjectAnswer>;
       agentStep?(input: AgentTurnInput): Promise<AgentTurn>;
       searchBroll(input: { query: string; portrait: boolean }): Promise<StockAnswer>;
+      findClips?(input: { id: string }): Promise<FoundClips>;
     };
   }
 }
