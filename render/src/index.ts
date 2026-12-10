@@ -18,6 +18,7 @@ import { NonRetryableError } from "cloudflare:workflows";
 import { sendFailureAlert, sendJobEmail } from "./email";
 import { agentTurn, cleanAgentMessages, type AgentTurn } from "@launchreel/core/agent-models";
 import { isAgentEngine } from "@launchreel/core/reel-agent";
+import { findYouTubeClips, type FoundClips } from "@launchreel/core/youtube";
 import {
   createDb,
   grantCredits,
@@ -1013,6 +1014,28 @@ async function projectChat(env: Env, input: unknown): Promise<ProjectChatResult>
   return { ...answer, inputTokens: body.usage?.prompt_tokens ?? 0, outputTokens: body.usage?.completion_tokens ?? 0 };
 }
 
+/**
+ * The Clipper's Find clips (packages/core/src/youtube.ts): a YouTube video's captions read here, without downloading
+ * it, and its best moments picked by the plan's small model with this Worker's key. The web route has checked the
+ * customer, the link and their tick that the video is theirs to clip.
+ */
+async function findClips(env: Env, input: unknown): Promise<FoundClips> {
+  if (!env.OPENAI_API_KEY) return { error: "Finding clips isn't set up yet.", status: 503 };
+  const id = String((input as { id?: unknown } | null)?.id ?? "");
+  if (!/^[\w-]{11}$/.test(id)) return { error: "That doesn't look like a YouTube video link.", status: 400 };
+  return findYouTubeClips(id, REEL_PLAN_MODEL, async (request) => {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.OPENAI_API_KEY}`, "content-type": "application/json" },
+      body: JSON.stringify(request),
+      signal: AbortSignal.timeout(90_000),
+    });
+    if (!res.ok) throw new Error(`The model failed (${res.status}): ${redactSecrets((await res.text()).slice(0, 200))}`);
+    const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    return body.choices?.[0]?.message?.content ?? "";
+  });
+}
+
 /** Stock footage for a search: clips, or why there are none (`status`: 503 not set up, 429 the library's rate limit, 502 it failed). */
 export type BrollSearch = { clips: BrollClip[]; error?: string; status?: 429 | 502 | 503 };
 
@@ -1055,7 +1078,7 @@ async function searchBroll(env: Env, input: { query: string; portrait: boolean }
 
 /**
  * The reel editor's assistant for the web app (its REEL_ASSISTANT service binding to this entrypoint): chat edits, Ask AI
- * in a new project before its clip, and stock B-roll searches. RPC only: no URL reaches it, so only the web Worker can
+ * in a new project before its clip, stock B-roll searches and the Clipper's Find clips. RPC only: no URL reaches it, so only the web Worker can
  * ask, after it has checked who's asking.
  */
 export class ReelAssistant extends WorkerEntrypoint<Env> {
@@ -1070,6 +1093,9 @@ export class ReelAssistant extends WorkerEntrypoint<Env> {
   }
   async searchBroll(input: { query: string; portrait: boolean }): Promise<BrollSearch> {
     return searchBroll(this.env, input);
+  }
+  async findClips(input: { id: string }): Promise<FoundClips> {
+    return findClips(this.env, input);
   }
 }
 

@@ -1,9 +1,6 @@
-// Local development only (the Clipper, docs/CLIPPER.md): a YouTube video's details and captions, read with yt-dlp on
-// this computer, without downloading the video. On the live site the render container does this (step 5 of the plan).
+// Local development only (the Clipper's Edit, docs/CLIPPER.md): a picked clip cut out of its YouTube video with yt-dlp
+// on this computer. Find clips reads captions the same way here and live (packages/core/src/youtube.ts).
 import { spawn } from "node:child_process";
-import { captionsFromJson3, type TranscriptLine } from "@launchreel/core/clipper";
-
-export type YouTubeVideo = { id: string; title: string; channel: string | null; duration: number; lines: TranscriptLine[]; language: string | null };
 
 // How yt-dlp is run: YTDLP (a command, e.g. "yt-dlp") or Python's module, which `pip install --user yt-dlp` provides.
 const command = () => (process.env.YTDLP ? { cmd: process.env.YTDLP, args: [] } : { cmd: process.env.PYTHON ?? "python", args: ["-m", "yt_dlp"] });
@@ -25,44 +22,6 @@ function run(args: string[], timeoutMs: number): Promise<string> {
       else reject(new Error(/private|unavailable|removed|sign in/i.test(err) ? "That video is private, removed or needs a sign-in." : "Couldn't read that video. Check the link and try again."));
     });
   });
-}
-
-type Track = { ext: string; url: string };
-type Info = { id: string; title: string; channel?: string; uploader?: string; duration?: number; language?: string | null; subtitles?: Record<string, Track[]>; automatic_captions?: Record<string, Track[]> };
-
-/** The caption track to read: the video's own language first (made by people, then automatic), then English, then any. */
-function pickTrack(info: Info): Track | null {
-  const lang = info.language ?? "";
-  const subs = info.subtitles ?? {};
-  const auto = info.automatic_captions ?? {};
-  const json3 = (list?: Track[]) => list?.find((t) => t.ext === "json3") ?? null;
-  const order: (Track[] | undefined)[] = [
-    lang ? subs[lang] : undefined,
-    lang ? auto[`${lang}-orig`] : undefined,
-    lang ? auto[lang] : undefined,
-    subs.en,
-    auto["en-orig"],
-    auto.en,
-    ...Object.values(subs),
-  ];
-  for (const list of order) {
-    const track = json3(list);
-    if (track) return track;
-  }
-  return null;
-}
-
-/** The video's title, length and caption lines (none when it has no captions). */
-export async function readYouTube(id: string): Promise<YouTubeVideo> {
-  // A slow computer (or one busy compiling the site) can take a while; YouTube itself answers in a few seconds.
-  const info = JSON.parse(await run(["-J", "--skip-download", "--no-warnings", "--no-playlist", `https://www.youtube.com/watch?v=${id}`], 90_000)) as Info;
-  const track = pickTrack(info);
-  let lines: TranscriptLine[] = [];
-  if (track) {
-    const res = await fetch(track.url, { headers: { "user-agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
-    if (res?.ok) lines = captionsFromJson3(await res.json().catch(() => null));
-  }
-  return { id: info.id, title: info.title, channel: info.channel ?? info.uploader ?? null, duration: info.duration ?? 0, lines, language: info.language ?? null };
 }
 
 // ffmpeg for yt-dlp's cuts: FFMPEG, else the one `python -m pip install --user imageio-ffmpeg` brings.

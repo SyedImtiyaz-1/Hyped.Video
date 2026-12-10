@@ -46,6 +46,7 @@
     "./agent-models": "./src/agent-models.ts",
     "./agent-run": "./src/agent-run.ts",
     "./clipper": "./src/clipper.ts",
+    "./youtube": "./src/youtube.ts",
     "./project-chat": "./src/project-chat.ts",
     "./broll": "./src/broll.ts",
     "./transitions": "./src/transitions.ts",

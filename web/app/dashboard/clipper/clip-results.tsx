@@ -114,6 +114,8 @@ export function ClipResults({ video, clips }: { video: ClipVideo; clips: ClipMom
   async function edit() {
     const order = [...picked].sort((a, b) => a - b);
     if (!order.length || working) return;
+    // The live site finds clips; cutting them into projects there is the Clipper's next step (docs/CLIPPER.md).
+    if (process.env.NODE_ENV === "production") return setNote("Turning clips into projects is coming with the next update. Your picks stay here.");
     setNote(null);
     let first: { i: number; path: string } | null = null;
     for (const [k, i] of order.entries()) {

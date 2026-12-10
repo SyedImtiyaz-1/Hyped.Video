@@ -329,6 +329,12 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   others keep "Open in editor", and the results stay for the tab (sessionStorage). A clip takes about 1–2 minutes on
   her connection. yt-dlp and imageio-ffmpeg are installed for her Windows user only. Not yet: uploads, the live-site
   path (render cuts and starts a reel per clip), credits.
+  Find clips live (10 Dec, branch `launch/clipper-live`): `packages/core/src/youtube.ts` reads title, length and
+  captions from YouTube's player API with fetch (no yt-dlp, no container): from Cloudflare the Android and iOS clients
+  answer, the watch page (429) and web/TV clients don't. `findYouTubeClips` is shared: render's
+  `ReelAssistant.findClips` (the model key) live, the dev server locally; render deploys before web. A 14-minute TED
+  talk: 9 clips in 11 s. Edit on the live site says "coming with the next update": cutting needs the video itself
+  downloaded, a separate decision (a download test from Cloudflare was stopped by Claude Code's permission check).
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket
@@ -503,6 +509,11 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   with Docker when runner changes), `npm run deploy:render` needs no Docker, hyped-render gets its own Workers Builds
   (watch paths = `RENDER_PATHS`), web's build waits until render's file fingerprint (`/version`) matches its own, and
   failed builds email ALERT_EMAIL through the `hyped-builds` queue. Settings and steps in `docs/DEPLOY.md`.
+  Merged as PR #34 (with #33) on 10 Dec: both Workers Builds passed on `b97e70a2` (render ~2 min, web right after,
+  since render's `/version` source already matched); hyped-render is connected to Workers Builds (main, watch paths
+  `render/**`, `runner/**`, `packages/core/**`, the root package files and the two render scripts); the queue
+  `hyped-builds` has two Workers Builds subscriptions (build.failed, build.canceled) for hyped-web and hyped-render.
+  Both Workers now deploy themselves on every merge to `main`; only a runner image change needs a laptop with Docker.
 
 ## Local development
 - macOS: `npm run dev:all` (database, render Worker on 8787, site on 3001). See `LOCAL_TESTING.md`.
