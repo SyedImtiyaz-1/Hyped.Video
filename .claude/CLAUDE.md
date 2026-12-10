@@ -343,7 +343,14 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   IFrame API without its controls). Clips cut together all show in the local editor's Library (`keepClipperClips` in
   `lib/clip-handoff.ts`, this tab), a click opening one (the open one's edits aren't kept: one clip a project), and
   Hindi titles keep their vowel signs in file names (\p{M}). From 10 Dec she tries each change in the local demo before
-  a PR is opened (merges auto-deploy).
+  a PR is opened (merges auto-deploy). PR #36 (that) merged and live on 10 Dec. Then Edit on the live site (Taibanaz: "dono me edit
+  aana chahiye", YouTube and upload; branch `launch/clipper-edit-live`): `/api/clipper/edit` makes each picked clip a
+  reel job (`ReelJob.clip` {start, end, youtube}, key `youtube:<id>` until cut; a reel's price; up to 15 videos in the
+  making for a batch), render's `cutClip` step downloads only the stretch with yt-dlp (`/opt/ytdlp`, the runner image's
+  last layer, `--js-runtimes node`) or cuts the long upload with FFmpeg, stores it as the reel's upload and carries on
+  as a reel; the editor opens on the first. Tested in the runner image from her PC (a 48 s TED clip in 59 s, 1080p);
+  from Cloudflare untested until live ("Clip download failed" refunds and says to upload instead). Upload's Find clips
+  (browser audio, Whisper) comes next.
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket

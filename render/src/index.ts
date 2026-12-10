@@ -473,22 +473,29 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
    */
   private async reel(jobId: string, job: { userId: string; creditsCost: number; watermark: boolean; reel: unknown; paidWith?: string }, step: WorkflowStep) {
     const processId = "render-reel";
-    const reel = parseReel(job.reel);
+    let reel = parseReel(job.reel);
     let finished = false;
     try {
       if (!reel) throw new NonRetryableError("Upload missing: the job has no reel settings");
+      // The Clipper's reels: the clip is cut first, and becomes the reel's own upload.
+      if (reel.clip) {
+        const uncut = reel;
+        reel = await step.do("cut clip", { retries: { limit: 2, delay: "30 seconds", backoff: "exponential" }, timeout: "15 minutes" }, async () => this.cutClip(jobId, job.userId, uncut));
+      }
+      if (!reel) throw new NonRetryableError("Upload missing: the clip wasn't cut");
+      const made = reel;
       await step.do("start reel", { retries: { limit: 3, delay: "20 seconds", backoff: "exponential" }, timeout: "10 minutes" }, async () => {
         const sandbox = sandboxFor(this.env, jobId);
         if (await sandbox.getProcess(processId)) return; // a previous attempt of this step already started it
-        const upload = await this.env.VIDEOS.get(reel.key);
-        if (!upload) throw new NonRetryableError(`Upload missing: ${reel.key}`);
-        const input = `input.${reel.key.split(".").pop()}`;
+        const upload = await this.env.VIDEOS.get(made.key);
+        if (!upload) throw new NonRetryableError(`Upload missing: ${made.key}`);
+        const input = `input.${made.key.split(".").pop()}`;
         await sandbox.exec("rm -rf /workspace/out /workspace/work /workspace/result.json /workspace/input.*");
         await sandbox.writeFile(`/workspace/${input}`, upload.body);
         const spec: ReelSpec = {
           jobId,
           input,
-          options: reelOptions(reel),
+          options: reelOptions(made),
           // The container measures the real length: longer than the credits cover fails, and is refunded.
           maxSeconds: reelSecondsFor(job.creditsCost) + 1,
           watermark: job.watermark,
@@ -514,7 +521,7 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
         });
       });
 
-      for (let i = 0; i < reelPolls(reel?.durationSec ?? 0) && !finished; i++) {
+      for (let i = 0; i < reelPolls(made.durationSec) && !finished; i++) {
         await step.sleep(`wait reel ${i}`, REEL_POLL_EVERY);
         finished = await step.do(`check reel ${i}`, async () => {
           const proc = await sandboxFor(this.env, jobId).getProcess(processId);
@@ -589,6 +596,61 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
     await step.do("destroy sandbox", async () => {
       await sandboxFor(this.env, jobId).destroy();
     });
+  }
+
+  /**
+   * The Clipper's clip (ReelClip), cut in the reel's container before the reel is made: a YouTube video's stretch
+   * downloaded by yt-dlp (only that stretch), or the long upload's stretch cut by FFmpeg. The clip goes to R2 as the
+   * reel's own upload (uploads/<user>/…, kept REEL_EDIT_DAYS like any upload) and the job's reel points at it, so the
+   * editor and its exports use the clip. Failures keep a customer-facing prefix for reelError ("Clip download", "Clip cut").
+   */
+  private async cutClip(jobId: string, userId: string, reel: ReelJob): Promise<ReelJob> {
+    const clip = reel.clip;
+    if (!clip) return reel;
+    const sandbox = sandboxFor(this.env, jobId);
+    await sandbox.exec("rm -rf /workspace/clip.mp4 /workspace/source.*");
+    const length = clip.end - clip.start;
+    const tail = (r: { stdout: string; stderr: string }) => redactSecrets((r.stderr || r.stdout).trim().slice(-400));
+    if (clip.youtube) {
+      const range = `*${clip.start.toFixed(2)}-${clip.end.toFixed(2)}`;
+      const r = await sandbox.exec(
+        `/opt/ytdlp/bin/yt-dlp --js-runtimes node --no-playlist --no-warnings --no-progress -f "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/b" --download-sections "${range}" --force-keyframes-at-cuts --merge-output-format mp4 -o /workspace/clip.mp4 "https://www.youtube.com/watch?v=${clip.youtube}"`,
+        { timeout: 10 * 60_000 },
+      );
+      if (!r.success) throw new Error(`Clip download failed: ${tail(r)}`);
+    } else {
+      const source = await this.env.VIDEOS.get(reel.key);
+      if (!source) throw new NonRetryableError(`Upload missing: ${reel.key}`);
+      const input = `/workspace/source.${reel.key.split(".").pop()}`;
+      await sandbox.writeFile(input, source.body);
+      const r = await sandbox.exec(
+        `ffmpeg -y -v error -ss ${clip.start.toFixed(3)} -i ${input} -t ${length.toFixed(3)} -map 0:v:0 -map 0:a:0? -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart /workspace/clip.mp4`,
+        { timeout: 10 * 60_000 },
+      );
+      await sandbox.exec(`rm -f ${input}`);
+      if (!r.success) throw new Error(`Clip cut failed: ${tail(r)}`);
+    }
+    const probe = await sandbox.exec("ffprobe -v error -select_streams v:0 -show_entries stream=width,height:format=duration -of json /workspace/clip.mp4");
+    const info = (() => {
+      try {
+        return JSON.parse(probe.stdout || "{}") as { streams?: { width?: number; height?: number }[]; format?: { duration?: string } };
+      } catch {
+        return {};
+      }
+    })();
+    const durationSec = Math.round((Number(info.format?.duration) || length) * 100) / 100;
+    const width = info.streams?.[0]?.width ?? null;
+    const height = info.streams?.[0]?.height ?? null;
+    const key = `uploads/${userId}/${crypto.randomUUID()}.mp4`;
+    const file = await sandbox.readFile("/workspace/clip.mp4", { encoding: "none" });
+    await this.env.VIDEOS.put(key, file.content.pipeThrough(new FixedLengthStream(file.size)), { httpMetadata: { contentType: "video/mp4" } });
+    await sandbox.exec("rm -f /workspace/clip.mp4");
+    const { clip: _cut, ...rest } = reel;
+    const next: ReelJob = { ...rest, key, bytes: file.size, durationSec, width, height };
+    const db = createDb(this.env.HYPERDRIVE.connectionString);
+    const format = width && height ? (height > width * 1.15 ? "vertical" : width > height * 1.15 ? "landscape" : "square") : undefined;
+    await db.job.update({ where: { id: jobId }, data: { reel: next as object, durationSec: Math.ceil(durationSec), ...(format ? { format } : {}) } });
+    return next;
   }
 
   /**

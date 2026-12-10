@@ -105,7 +105,23 @@ export type ReelExport = { revision: number; status: "rendering" | "done" | "fai
  * Job.reel: the options plus the uploaded file, stored in R2 at uploads/<userId>/<random>.<ext> (kept REEL_EDIT_DAYS,
  * then the bucket's lifecycle rule deletes it), and the latest re-export.
  */
-export type ReelJob = ReelOptions & { key: string; fileName: string; bytes: number; durationSec: number; width: number | null; height: number | null; export?: ReelExport; video?: VideoSource };
+export type ReelJob = ReelOptions & { key: string; fileName: string; bytes: number; durationSec: number; width: number | null; height: number | null; export?: ReelExport; video?: VideoSource; clip?: ReelClip };
+
+/**
+ * A reel the Clipper made (docs/CLIPPER.md): a stretch of a longer video, cut by the render container before the reel is
+ * made: from a YouTube video (yt-dlp downloads only that stretch) or from the long upload at Job.reel.key. Once cut, the
+ * clip becomes the reel's own upload (Job.reel.key) and this is dropped, so editing and exports work as for any reel.
+ */
+export type ReelClip = { start: number; end: number; youtube?: string };
+/** Job.reel.key while a YouTube clip waits to be downloaded: there's no upload yet. */
+export const youtubeClipKey = (id: string) => `youtube:${id}`;
+
+function parseClip(value: unknown): ReelClip | null {
+  const v = value as Partial<ReelClip> | null;
+  if (!v || typeof v.start !== "number" || typeof v.end !== "number" || !(v.start >= 0) || !(v.end > v.start) || v.end - v.start > 120) return null;
+  const youtube = typeof v.youtube === "string" && /^[\w-]{11}$/.test(v.youtube) ? v.youtube : undefined;
+  return { start: v.start, end: v.end, ...(youtube ? { youtube } : {}) };
+}
 
 /**
  * A product video (Job.kind "video") opened in the same editor. Its clean copy (jobs/<id>/source.mp4: the agent's video,
@@ -423,6 +439,7 @@ export function parseReel(value: unknown): ReelJob | null {
     broll: flag(v.broll, false),
     ...(v.captions === false ? { captions: false } : {}),
     ...(parseVideoSource(v.video) ? { video: parseVideoSource(v.video)! } : {}),
+    ...(parseClip(v.clip) ? { clip: parseClip(v.clip)! } : {}),
     language: REEL_LANGUAGES.includes(v.language as ReelLanguage) ? (v.language as ReelLanguage) : REEL_DEFAULTS.language,
     // Reels from before cleanup cut nothing.
     cleanup: REEL_CLEANUPS.includes(v.cleanup as ReelCleanup) ? (v.cleanup as ReelCleanup) : "off",
@@ -441,5 +458,7 @@ export function reelError(error: string | null | undefined): string {
   if (/^No speech/.test(error ?? "")) return "We couldn't hear anyone speaking in this video, so there was nothing to caption.";
   if (/^Unsupported language/.test(error ?? "")) return "Captions work for English and Hinglish for now. Choose one of those, or try another video.";
   if (/^Upload missing/.test(error ?? "")) return "We couldn't find your upload. Please upload the video again.";
+  if (/^Clip download/.test(error ?? "")) return "YouTube didn't let us download this clip. Upload the video instead, and the Clipper will cut it from there.";
+  if (/^Clip cut/.test(error ?? "")) return "We couldn't cut this clip from the video. Try again, or upload the video in another format.";
   return customerError(error);
 }
