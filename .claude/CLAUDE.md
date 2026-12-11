@@ -360,6 +360,20 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   (`cache/clipper/<id>.json`). Syed asked (Slack, 10 Dec) whether to take a residential proxy for links (~$0.10 a clip,
   against YouTube's terms); his call. Next: upload → find (Whisper in the container) → edit, 3 finds a day each, 5 clips
   a batch (her "aap btao").
+  Upload → Find clips (10 Dec, branch `launch/clipper-upload-find`; her "hn"): the upload goes to R2, render's
+  `findInUpload` workflow hears it (FFmpeg MP3 parts, Workers AI Whisper, `pickMoments` shared with YouTube) and writes a
+  run to `cache/clipper/runs/<user>/` (no schema change); cards play from the file open in the tab, Edit cuts from the
+  upload straight away (no file picker). 3 videos a day per customer (`CLIPPER_DAILY`, links and uploads, admins not
+  counted). Locally: `/api/local/clipper/upload|find`, whisper-1. Demo-tested (2.5 min → 2 clips in 69 s → editor).
+  Render deploys before web (Workers Builds' order).
+  YouTube → Edit without a file (Syed, WhatsApp, 11 Dec): asking users to upload is "not possible, find another way";
+  "ip rotation can help"; "yes, check free alternatives" first. Same branch:
+  - The runner image gets bgutil's PO token provider 2.0.2 (script mode), and yt-dlp runs on Python 3.11, so it gets
+    2026.12 and its working challenge solver.
+  - cutClip tries yt-dlp's default clients first (1080p), then mweb with a PO token (360p).
+  - Edit sends YouTube clips with no file; "Have the video file? Use it instead" stays as the fallback.
+  - The live site will tell whether a PO token is enough from Cloudflare. If not: an Oracle free VM, then Webshare free
+    proxies, then a paid residential proxy (docs/CLIPPER.md).
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket

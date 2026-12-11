@@ -26,6 +26,7 @@ export type Bucket = {
   get(key: string, options?: { range?: { offset: number; length: number } | Headers }): Promise<BucketObject | null>;
   put(key: string, value: string | ArrayBuffer, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
   delete(key: string): Promise<void>;
+  list(options: { prefix: string; limit?: number }): Promise<{ objects: { key: string }[] }>;
 };
 
 /** The VIDEOS bucket, bound to the web Worker in production. */

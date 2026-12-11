@@ -3,6 +3,7 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { youtubeId } from "@launchreel/core/clipper";
 import { REEL_PLAN_MODEL } from "@launchreel/core";
 import type { FoundClips } from "@launchreel/core/youtube";
+import { clipperAllowance, countYouTubeFind } from "@/lib/clipper-runs";
 import { localCompletion } from "@/lib/local-openai";
 import { requireUser } from "@/lib/user";
 
@@ -20,6 +21,9 @@ export async function POST(req: Request) {
   if (!id) return NextResponse.json({ error: "That doesn't look like a YouTube video link." }, { status: 400 });
   if (body?.owned !== true) return NextResponse.json({ error: "Tick that the video is yours to clip first." }, { status: 400 });
 
+  const allowed = await clipperAllowance(user.id, id).catch(() => ({ ok: true }) as const);
+  if (!allowed.ok) return NextResponse.json({ error: allowed.error }, { status: 429 });
+
   let found: FoundClips;
   try {
     if (process.env.NODE_ENV === "development") {
@@ -35,5 +39,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Finding the moments didn't work. Try again in a moment." }, { status: 502 });
   }
   if ("error" in found) return NextResponse.json({ error: found.error }, { status: found.status });
+  await countYouTubeFind(user.id, id).catch(() => {});
   return NextResponse.json(found);
 }

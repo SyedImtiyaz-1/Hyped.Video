@@ -19,6 +19,7 @@ import { sendFailureAlert, sendJobEmail } from "./email";
 import { agentTurn, cleanAgentMessages, type AgentTurn } from "@launchreel/core/agent-models";
 import { isAgentEngine } from "@launchreel/core/reel-agent";
 import { findYouTubeClips, type FoundClips } from "@launchreel/core/youtube";
+import { CLIPPER_MAX_MINUTES, clipperRunKey, linesFromSegments, pickMoments, type ClipperRun, type TranscriptLine } from "@launchreel/core/clipper";
 import {
   createDb,
   grantCredits,
@@ -141,9 +142,10 @@ VideoSandbox.outboundByHost = {
 
 /**
  * A job to run, or (`export`) a re-export of an edited reel or product video: its revision, in Job.reel.export; or
- * (`prepare`) an older product video made ready to edit (revision 0).
+ * (`prepare`) an older product video made ready to edit (revision 0); or (`clipper`) the Clipper's Find clips for an
+ * upload, jobId being the run's id (no Job row: the run lives in the bucket, ClipperRun).
  */
-type Params = { jobId: string; export?: number; prepare?: boolean };
+type Params = { jobId: string; export?: number; prepare?: boolean; clipper?: { userId: string } };
 
 /** A product video's longest edit: far past the 90 s they're made at, so cut-free re-exports never trip it. */
 const VIDEO_MAX_SECONDS = 30 * 60;
@@ -224,6 +226,7 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
     // A re-export runs beside the finished job, which keeps its status and video until the new one replaces it.
     if (event.payload.export) return this.exportReel(jobId, event.payload.export, step);
     if (event.payload.prepare) return this.prepareVideo(jobId, step);
+    if (event.payload.clipper) return this.findInUpload(jobId, event.payload.clipper.userId, step);
 
     const job = await step.do("claim job", async () => {
       const db = createDb(this.env.HYPERDRIVE.connectionString);
@@ -613,11 +616,21 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
     const tail = (r: { stdout: string; stderr: string }) => redactSecrets((r.stderr || r.stdout).trim().slice(-400));
     if (clip.youtube) {
       const range = `*${clip.start.toFixed(2)}-${clip.end.toFixed(2)}`;
-      const r = await sandbox.exec(
-        `/opt/ytdlp/bin/yt-dlp --js-runtimes node --no-playlist --no-warnings --no-progress -f "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/b" --download-sections "${range}" --force-keyframes-at-cuts --merge-output-format mp4 -o /workspace/clip.mp4 "https://www.youtube.com/watch?v=${clip.youtube}"`,
-        { timeout: 10 * 60_000 },
-      );
-      if (!r.success) throw new Error(`Clip download failed: ${tail(r)}`);
+      // Two tries (tested in the runner image, 11 Dec 2026): yt-dlp's own clients first, which give 1080p and need no
+      // token; then, if YouTube turns the server away ("confirm you're not a bot"), the mweb client with a PO token from
+      // bgutil's script (the yt-dlp PO Token Guide's advice; free, no account), which gives a lower resolution.
+      const tries = ["", `--extractor-args "youtube:player_client=mweb"`];
+      let r: { success: boolean; stdout: string; stderr: string } | null = null;
+      for (const clients of tries) {
+        await sandbox.exec("rm -f /workspace/clip.*");
+        r = await sandbox.exec(
+          `/opt/ytdlp/bin/yt-dlp --js-runtimes node --no-playlist --no-warnings --no-progress --extractor-args "youtubepot-bgutilscript:server_home=/opt/bgutil/server" ${clients} -f "bv*[height<=1080]+ba/b[height<=1080]/b" -S "res:1080,vcodec:h264" --download-sections "${range}" --force-keyframes-at-cuts --merge-output-format mp4 -o /workspace/clip.mp4 "https://www.youtube.com/watch?v=${clip.youtube}"`,
+          { timeout: 10 * 60_000 },
+        );
+        if (r.success) break;
+        console.error(`job ${jobId}: clip download${clients ? " (mweb)" : ""} failed: ${tail(r)}`);
+      }
+      if (!r?.success) throw new Error(`Clip download failed: ${r ? tail(r) : "no try"}`);
     } else {
       const source = await this.env.VIDEOS.get(reel.key);
       if (!source) throw new NonRetryableError(`Upload missing: ${reel.key}`);
@@ -651,6 +664,84 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
     const format = width && height ? (height > width * 1.15 ? "vertical" : width > height * 1.15 ? "landscape" : "square") : undefined;
     await db.job.update({ where: { id: jobId }, data: { reel: next as object, durationSec: Math.ceil(durationSec), ...(format ? { format } : {}) } });
     return next;
+  }
+
+  /**
+   * The Clipper's Find clips for an upload (the web app's /api/clipper/upload wrote the run and started this): in a
+   * container of its own, the upload's sound is taken out as small mono MP3 parts of CLIPPER_PART seconds; each part is
+   * heard by Workers AI Whisper here (the audio never leaves Cloudflare, and the container holds no key); the lines go
+   * to the plan's small model, as YouTube's captions do (pickMoments); the run is written back done or failed. Free to
+   * the customer (CLIPPER_DAILY a day, counted by the web app). Messages for the customer start "Clipper: ".
+   */
+  private async findInUpload(runId: string, userId: string, step: WorkflowStep) {
+    const runKey = clipperRunKey(userId, runId);
+    const sandboxId = `clip-${runId}`;
+    const save = async (patch: Partial<ClipperRun>) => {
+      const kept = (await (await this.env.VIDEOS.get(runKey))?.json().catch(() => null)) as ClipperRun | null;
+      if (kept) await this.env.VIDEOS.put(runKey, JSON.stringify({ ...kept, ...patch }), { httpMetadata: { contentType: "application/json" } });
+    };
+    try {
+      const run = await step.do("read run", async () => {
+        const kept = (await (await this.env.VIDEOS.get(runKey))?.json().catch(() => null)) as ClipperRun | null;
+        if (!kept) throw new NonRetryableError("Clipper run missing");
+        return { key: kept.key, name: kept.name };
+      });
+      const audio = await step.do("take the sound", { retries: { limit: 2, delay: "20 seconds", backoff: "exponential" }, timeout: "20 minutes" }, async () => {
+        const sandbox = sandboxFor(this.env, sandboxId);
+        const source = await this.env.VIDEOS.get(run.key);
+        if (!source) throw new NonRetryableError("Clipper: The upload is gone. Upload the video again.");
+        const input = `/workspace/source.${run.key.split(".").pop()}`;
+        await sandbox.exec("rm -rf /workspace/source.* /workspace/audio && mkdir -p /workspace/audio");
+        await sandbox.writeFile(input, source.body);
+        const probe = await sandbox.exec(`ffprobe -v error -show_entries format=duration -of csv=p=0 ${input}`);
+        const duration = Number(probe.stdout.trim());
+        if (!Number.isFinite(duration) || duration <= 0) throw new NonRetryableError("Clipper: That file couldn't be read as a video.");
+        if (duration > CLIPPER_MAX_MINUTES * 60 + 5) throw new NonRetryableError(`Clipper: That video is ${Math.round(duration / 60)} minutes. The Clipper takes videos up to ${CLIPPER_MAX_MINUTES} minutes.`);
+        const r = await sandbox.exec(
+          `ffmpeg -y -v error -i ${input} -map 0:a:0 -vn -ac 1 -ar 16000 -c:a libmp3lame -b:a 32k -f segment -segment_time ${CLIPPER_PART} /workspace/audio/part%03d.mp3`,
+          { timeout: 15 * 60_000 },
+        );
+        await sandbox.exec(`rm -f ${input}`);
+        if (!r.success) {
+          if (/matches no streams|does not contain any stream/i.test(r.stderr)) throw new NonRetryableError("Clipper: That video has no sound, so there are no moments to find.");
+          throw new Error(`Audio failed: ${redactSecrets(r.stderr.trim().slice(-300))}`);
+        }
+        const list = await sandbox.exec("ls /workspace/audio");
+        const parts = list.stdout.split(/\s+/).filter((f) => /^part\d{3}\.mp3$/.test(f)).length;
+        if (!parts) throw new Error("Audio failed: no parts");
+        return { duration: Math.round(duration * 100) / 100, parts };
+      });
+
+      const lines: TranscriptLine[] = [];
+      for (let i = 0; i < audio.parts; i++) {
+        const heard = await step.do(`hear part ${i}`, { retries: { limit: 3, delay: "10 seconds", backoff: "exponential" }, timeout: "5 minutes" }, async () => {
+          const file = await sandboxFor(this.env, sandboxId).readFile(`/workspace/audio/part${String(i).padStart(3, "0")}.mp3`, { encoding: "base64" });
+          const out = await this.env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: file.content, vad_filter: true });
+          return linesFromSegments(out.segments ?? [], i * CLIPPER_PART);
+        });
+        lines.push(...heard);
+      }
+
+      const found = await step.do("find moments", { retries: { limit: 2, delay: "10 seconds", backoff: "exponential" }, timeout: "5 minutes" }, async () => {
+        if (lines.length < 5) return { error: "Nobody speaks in that video, so there are no moments to find. The Clipper works on talking videos: podcasts, talks, interviews, streams." };
+        const title = run.name.replace(/\.[^.]+$/, "").trim() || "Video";
+        const picked = await pickMoments({ title, duration: audio.duration }, lines, REEL_PLAN_MODEL, askOpenAI(this.env));
+        return "error" in picked ? { error: picked.error } : { clips: picked.clips };
+      });
+      await step.do("save clips", async () => {
+        await save("clips" in found ? { status: "done", clips: found.clips, duration: audio.duration } : { status: "failed", error: found.error });
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`clipper run ${runId}: ${redactSecrets(message).slice(0, 300)}`);
+      await step.do("save failure", async () => {
+        const said = /^(?:Error: )?Clipper: (.+)$/s.exec(message)?.[1];
+        await save({ status: "failed", error: said ?? "Finding clips didn't work. Try again in a moment." });
+      });
+    }
+    await step.do("destroy sandbox", async () => {
+      await sandboxFor(this.env, sandboxId).destroy();
+    });
   }
 
   /**
@@ -1093,22 +1184,28 @@ async function findClips(env: Env, input: unknown): Promise<FoundClips> {
     const kept = (await cached.json().catch(() => null)) as FoundClips | null;
     if (kept && "clips" in kept) return kept;
   }
-  const found = await findYouTubeClips(id, REEL_PLAN_MODEL, async (request) => {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { authorization: `Bearer ${env.OPENAI_API_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify(request),
-      signal: AbortSignal.timeout(90_000),
-    });
-    if (!res.ok) throw new Error(`The model failed (${res.status}): ${redactSecrets((await res.text()).slice(0, 200))}`);
-    const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-    return body.choices?.[0]?.message?.content ?? "";
-  });
+  const found = await findYouTubeClips(id, REEL_PLAN_MODEL, askOpenAI(env));
   if ("clips" in found) await env.VIDEOS.put(cacheKey, JSON.stringify(found), { httpMetadata: { contentType: "application/json" } }).catch(() => {});
   return found;
 }
 
 const CLIPPER_CACHE_MS = 24 * 3600 * 1000;
+/** An upload's sound is heard in parts this long (seconds): about 2 MB of 32 kbps MP3 each, well inside Whisper's limit. */
+const CLIPPER_PART = 8 * 60;
+
+/** One chat completion with this Worker's OpenAI key (the Clipper's moment picking). */
+const askOpenAI = (env: Env) => async (request: object) => {
+  if (!env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY is not set on the render Worker");
+  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.OPENAI_API_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify(request),
+    signal: AbortSignal.timeout(90_000),
+  });
+  if (!res.ok) throw new Error(`The model failed (${res.status}): ${redactSecrets((await res.text()).slice(0, 200))}`);
+  const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  return body.choices?.[0]?.message?.content ?? "";
+};
 
 /** Stock footage for a search: clips, or why there are none (`status`: 503 not set up, 429 the library's rate limit, 502 it failed). */
 export type BrollSearch = { clips: BrollClip[]; error?: string; status?: 429 | 502 | 503 };

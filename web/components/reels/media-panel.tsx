@@ -95,8 +95,8 @@ export function MediaPanel({
         {others.map((c, i) => (
           <button key={`${c.title}:${i}`} type="button" onClick={c.onOpen} title={`Open “${c.title}” in the editor`} className="text-left">
             <span className="relative block aspect-[4/5] overflow-hidden rounded-lg bg-black">
-              {/* eslint-disable-next-line @next/next/no-img-element -- YouTube's own thumbnail of the video it was cut from */}
-              <img src={c.thumb} alt="" className="absolute inset-0 size-full object-cover opacity-80 transition-opacity hover:opacity-100" />
+              {/* eslint-disable-next-line @next/next/no-img-element -- YouTube's own thumbnail of the video it was cut from (none for an upload's clips) */}
+              {c.thumb && <img src={c.thumb} alt="" className="absolute inset-0 size-full object-cover opacity-80 transition-opacity hover:opacity-100" />}
               <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[11px] tabular-nums text-white">{clock(c.length)}</span>
             </span>
             <span className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-gray-1000">

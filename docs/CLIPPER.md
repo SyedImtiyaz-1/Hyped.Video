@@ -58,3 +58,56 @@ outside the clip cut away (the editor's trims), so the flow can be tried end to 
 4. Entry points: the prompt box (a YouTube link) and the Clipper template.
 5. Render: download, chunked transcription, segment cuts, reel jobs per picked clip (Syed).
 6. Credits for kept clips, length limits, and the ownership tick stored with the source.
+
+## Find clips in an upload (10 Dec 2026)
+
+Built without a schema change. The browser checks the file (MP4, MOV or WebM, 90 s to 60 minutes, up to 4 GB) and
+uploads it as reels upload (`uploads/<user>/…`). `/api/clipper/upload` writes a run (`ClipperRun`, in the private bucket
+at `cache/clipper/runs/<user>/<ms>-<random>.json`) and starts the render workflow with `{clipper: {userId}}`. Render's
+`findInUpload` then:
+
+1. Takes the sound out in a container of its own, as 32 kbps mono MP3 parts of 8 minutes.
+2. Hears each part with Workers AI Whisper inside the Worker, so the container holds no key.
+3. Turns the segments into lines (`linesFromSegments`).
+4. Picks the moments as for YouTube (`pickMoments`, shared).
+5. Writes the run back as done or failed.
+
+The page polls `GET /api/clipper/upload?run=`, and picks a running search up again after a reload. The cards play their
+stretch from the file still open in the tab (`FileClipPlayer`). Edit sends the upload's key to `/api/clipper/edit`, so
+the editor opens with no file to pick.
+
+- **Daily limit.** `CLIPPER_DAILY` = 3 videos a day per customer, YouTube links and uploads together. The count runs
+  over a rolling 24 hours, read from the run names. A YouTube video found again that day doesn't count twice, and
+  admins aren't counted.
+- **Local development.** The file goes to the dev server in 8 MB parts (`/api/local/clipper/upload`) and is saved in
+  `Videos\Hyped clips\uploads`. It is heard with whisper-1 and the root .env key (`/api/local/clipper/find`); Edit cuts
+  each clip from it with FFmpeg (`/api/local/clipper/cut` with `file`).
+- **Tried in the demo.** A 2.5-minute Hindi test video gave 2 clips in 69 s, its card played, and Edit opened the editor
+  with the second clip in the Library.
+- **Not yet tried on the live site.** Workers AI Whisper and the container's audio step there.
+
+## YouTube clips without a file (11 Dec 2026)
+
+Syed on WhatsApp, 11 Dec, answering whether users should upload the file: "not possible, find another way". He asked
+for IP rotation or a proxy, free alternatives first. The first free try is a PO token.
+
+- **The image.** The runner image has bgutil's PO token provider, version 2.0.2 (GPL-3.0, script mode; Node 22 runs it
+  per download), next to its yt-dlp plugin. yt-dlp now runs on Python 3.11 (`python3.11` from apt): since 2026.12 it
+  needs 3.11, and on 3.10 pip had installed 2026.10.21, whose challenge solver (yt-dlp-ejs 0.8.0) no longer solved
+  YouTube's "n challenge".
+- **The download.** `cutClip` tries twice:
+  1. yt-dlp's default clients. Tested in the image on 11 Dec: 1080p, no token needed.
+  2. If that fails, the `mweb` client with a PO token. Tested: the token is made and the clip downloads, at 360p.
+
+  The `web_safari` client gave no formats for the test video.
+- **Edit.** On the live site, Edit sends a YouTube video's clips with no file (`/api/clipper/edit` with `video` only),
+  and render downloads each one's stretch.
+- **Fallback.** "Have the video file? Use it instead" still cuts clips from the customer's file. A failed download
+  refunds the clip.
+
+bgutil's README warns that a PO token "does not bypass IP-based login restrictions" (common on datacenter IPs), so it
+may not be enough from Cloudflare. Only the live site can tell. If it isn't enough, these are next, in order:
+
+1. A free server with its own IP (Oracle Cloud's Always Free tier) to download through.
+2. Webshare's free proxies.
+3. A paid residential proxy.

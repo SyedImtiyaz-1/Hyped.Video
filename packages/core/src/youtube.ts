@@ -3,7 +3,7 @@
 // one model call then picks the moments (clipper.ts). Tested from Cloudflare on 10 Dec 2026: the Android and iOS
 // clients answer with captions, while the watch page (429) and the web and TV clients ("confirm you're not a bot")
 // don't, so those two are asked, in turn.
-import { captionsFromJson3, cleanMoments, CLIPPER_MAX_MINUTES, CLIPPER_SCHEMA, clipperMessages, type ClipMoment, type TranscriptLine } from "./clipper";
+import { captionsFromJson3, CLIPPER_MAX_MINUTES, pickMoments, type ClipMoment, type TranscriptLine } from "./clipper";
 
 /** A YouTube video as the Clipper reads it. */
 export type ClipperVideo = { id: string; title: string; channel: string | null; duration: number; lines: TranscriptLine[]; language: string | null };
@@ -129,19 +129,8 @@ export async function findYouTubeClips(id: string, model: string, ask: (request:
   }
   const problem = clipperProblem(video);
   if (problem) return problem;
-  let raw: unknown;
-  try {
-    const text = await ask({
-      model,
-      reasoning_effort: "low",
-      messages: clipperMessages({ title: video.title, duration: video.duration }, video.lines),
-      response_format: { type: "json_schema", json_schema: { name: "clips", strict: true, schema: CLIPPER_SCHEMA } },
-    });
-    raw = (JSON.parse(text) as { clips?: unknown }).clips;
-  } catch {
-    return { error: "Finding the moments didn't work. Try again in a moment.", status: 502 };
-  }
-  const clips = cleanMoments(raw, video.lines, video.duration);
-  if (!clips.length) return { error: "No clear moments in that video. Try a talk, podcast or interview.", status: 422 };
+  const picked = await pickMoments({ title: video.title, duration: video.duration }, video.lines, model, ask);
+  if ("error" in picked) return picked;
+  const { clips } = picked;
   return { video: { id: video.id, title: video.title, channel: video.channel, duration: video.duration }, clips };
 }

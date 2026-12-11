@@ -120,6 +120,15 @@ export function ClipPlayer({ video, start, end, title }: { video: string; start:
   return (
     <div className="absolute inset-0">
       <div ref={host} className="absolute inset-0 [&>iframe]:size-full" />
+      <ClipControls ready={ready} playing={playing} at={at} length={length} title={title} toggle={toggle} seek={seek} />
+    </div>
+  );
+}
+
+/** The clip's own controls over the picture: play or pause anywhere on it, and a bar from 0:00 to the clip's length. */
+function ClipControls({ ready, playing, at, length, title, toggle, seek }: { ready: boolean; playing: boolean; at: number; length: number; title: string; toggle: () => void; seek: (e: React.MouseEvent<HTMLDivElement>) => void }) {
+  return (
+    <>
       {/* Over the picture: YouTube's own buttons and links stay out of reach, so the clip plays as a clip. */}
       <button type="button" onClick={toggle} aria-label={playing ? `Pause ${title}` : `Play ${title}`} className="absolute inset-0 flex items-center justify-center">
         {!ready ? (
@@ -144,6 +153,64 @@ export function ClipPlayer({ video, start, end, title }: { video: string; start:
           {clock(at)} / {clock(length)}
         </span>
       </div>
+    </>
+  );
+}
+
+/**
+ * The same for a clip of the customer's own upload, still on this computer: the file plays in a video element from the
+ * clip's start to its end (an upload is never served back from our bucket).
+ */
+export function FileClipPlayer({ src, start, end, title }: { src: string; start: number; end: number; title: string }) {
+  const el = useRef<HTMLVideoElement>(null);
+  const [ready, setReady] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [at, setAt] = useState(0);
+  const length = Math.max(1, end - start);
+
+  const toggle = () => {
+    const v = el.current;
+    if (!v || !ready) return;
+    if (v.paused) void v.play().catch(() => {});
+    else v.pause();
+  };
+  const seek = (e: React.MouseEvent<HTMLDivElement>) => {
+    const v = el.current;
+    if (!v) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    const share = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
+    v.currentTime = start + share * length;
+    setAt(share * length);
+  };
+
+  return (
+    <div className="absolute inset-0">
+      <video
+        ref={el}
+        src={src}
+        playsInline
+        preload="auto"
+        className="absolute inset-0 size-full object-contain"
+        onLoadedMetadata={(e) => (e.currentTarget.currentTime = start)}
+        onSeeked={() => {
+          if (ready) return;
+          setReady(true);
+          void el.current?.play().catch(() => {});
+        }}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget;
+          if (v.currentTime >= end - 0.1 || v.ended) {
+            v.pause();
+            v.currentTime = start;
+            setAt(0);
+            return;
+          }
+          setAt(Math.max(0, Math.min(length, v.currentTime - start)));
+        }}
+      />
+      <ClipControls ready={ready} playing={playing} at={at} length={length} title={title} toggle={toggle} seek={seek} />
     </div>
   );
 }
