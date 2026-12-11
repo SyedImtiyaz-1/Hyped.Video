@@ -611,7 +611,7 @@ export function ReelEditor({
   const trimActions: TrimActions = {
     restore: (index) => setTrims((t) => t.filter((_, i) => i !== index)),
     restoreAll: (reason) => setTrims((t) => (reason ? t.filter((x) => x.reason !== reason) : [])),
-    cutPauses: () => setTrims((t, e) => [...t, ...pauseTrims(e.words, e.duration)]),
+    cutPauses: () => setTrims((t, e) => [...t, ...pauseTrims(e.words, e.duration, e.quiet)]),
     select: (index) => {
       setSelectedTrim(index);
       video.current?.pause();

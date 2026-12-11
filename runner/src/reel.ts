@@ -2326,6 +2326,9 @@ async function main() {
     if (speechLufs < -60 && !video) throw new Error("No speech: the sound track is silent");
     let words: Word[];
     const pauses = silences(speech);
+    // The silent stretches on the recording's clock, kept in the edit so the editor's and Ask AI's "cut the pauses" also
+    // leave music and applause alone.
+    const quiet = pauses.map(([a, b]) => [a, Math.min(b, duration)] as [number, number]).filter(([a, b]) => b > a);
     if (edited) {
       words = edited.words;
       log(`${words.length} words, as edited`);
@@ -2357,7 +2360,8 @@ async function main() {
       // What the AI cuts (every cut can be put back in the editor): long pauses; with "full", filler sounds and retakes.
       let trims: Trim[] = [];
       if (spec.options.cleanup !== "off") {
-        trims = pauseTrims(words, duration);
+        // Only the truly silent part of a gap between words is a pause: music, a song or applause there stays.
+        trims = pauseTrims(words, duration, quiet);
         if (spec.options.cleanup === "full") {
           trims.push(...fillerTrims(words, pauses));
           const found = await retakeTrims(words, captionLines(words, style, look), spec.model).catch((err: Error) => {
@@ -2379,7 +2383,7 @@ async function main() {
       planned = plan.source;
       const made = autoEdit(cutTimed, heardLines, plan, spec.options, look, frame, cutAt.duration, []);
       // Back on the upload's clock: the words, the length and the sounds (marks on words stay on their words).
-      edit = { ...made, duration, words, sounds: made.sounds.map((x) => ({ ...x, at: cutAt.toUpload(x.at) })), trims };
+      edit = { ...made, duration, words, sounds: made.sounds.map((x) => ({ ...x, at: cutAt.toUpload(x.at) })), trims, quiet };
       // The edit style's effect on the jump cuts (not on light strength): on the first frame after a cut, spaced out on
       // the cut clock, never at the very start or end; on strong, with its sound.
       const cutEffect = EDIT_STYLES[spec.options.editStyle].cutEffect;

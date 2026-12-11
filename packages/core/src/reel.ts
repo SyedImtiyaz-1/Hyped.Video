@@ -218,7 +218,23 @@ export type ReelEdit = {
    * from its edges, and a transition can go at it, as at a cut (transitions.ts). Taibanaz, 4 Dec 2026.
    */
   splits: number[];
+  /**
+   * Where the recording is actually silent ([start, end], on its clock; the runner's silencedetect at -35 dB), so cutting
+   * pauses never cuts music, a song or applause between words (pauseTrims). Missing in edits made before 11 Dec 2026.
+   */
+  quiet?: [number, number][];
 };
+
+/** The silent stretches, checked: inside the video, in order, at most 2,000, to the millisecond. */
+export function parseQuiet(value: unknown, duration: number): [number, number][] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const ms = (t: number) => Math.round(t * 1000) / 1000;
+  return value
+    .map((q) => (Array.isArray(q) ? [ms(Math.max(0, Number(q[0]))), ms(Math.min(duration, Number(q[1])))] : [NaN, NaN]) as [number, number])
+    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a)
+    .sort((x, y) => x[0] - y[0])
+    .slice(0, 2000);
+}
 
 /** At most this many splits in an edit. */
 export const MAX_SPLITS = 200;
@@ -328,6 +344,7 @@ export function parseReelEdit(value: unknown, original?: ReelEdit): ReelEdit | n
     transitions: parseTransitions(v.transitions, duration),
     texts: parseCaptionTexts(v.texts, duration),
     splits: parseSplits(v.splits, duration),
+    ...(parseQuiet(v.quiet, duration) ? { quiet: parseQuiet(v.quiet, duration) } : {}),
   };
 }
 
