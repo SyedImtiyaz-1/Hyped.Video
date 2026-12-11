@@ -97,13 +97,19 @@ export function ClipResults({ video, clips, fileUrl }: { video: ClipVideo; clips
     return () => clearInterval(timer);
   }, [working]);
 
-  const toggle = (i: number) =>
+  // Up to CLIP_BATCH_MAX clips an Edit (all of them open together in the editor): picking stops there and says so.
+  const toggle = (i: number) => {
+    if (!picked.has(i) && picked.size >= CLIP_BATCH_MAX) return setNote(`Pick up to ${CLIP_BATCH_MAX} clips at a time. Make more after these.`);
+    setNote(null);
     setPicked((p) => {
       const next = new Set(p);
       if (next.has(i)) next.delete(i);
       else next.add(i);
       return next;
     });
+  };
+  const many = clips.length > CLIP_BATCH_MAX;
+  const full = picked.size >= Math.min(clips.length, CLIP_BATCH_MAX);
 
   const update = (i: number, cut: Cut) =>
     setCuts((c) => {
@@ -240,8 +246,8 @@ export function ClipResults({ video, clips, fileUrl }: { video: ClipVideo; clips
             {video.channel ? ` · ${video.channel}` : ""} · {clock(video.duration)}
           </p>
         </div>
-        <Button size="sm" variant="tertiary" disabled={Boolean(working)} onClick={() => setPicked(picked.size === clips.length ? new Set() : new Set(clips.map((_, i) => i)))}>
-          {picked.size === clips.length ? "Clear all" : "Select all"}
+        <Button size="sm" variant="tertiary" disabled={Boolean(working)} onClick={() => (setNote(null), setPicked(full ? new Set() : new Set(clips.slice(0, CLIP_BATCH_MAX).map((_, i) => i))))}>
+          {full ? "Clear all" : many ? `Select ${CLIP_BATCH_MAX}` : "Select all"}
         </Button>
       </div>
 

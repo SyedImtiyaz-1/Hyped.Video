@@ -17,6 +17,7 @@ import { AGENT_ENGINE_LABEL, planText, type AgentEngine, type AgentPlan } from "
 import { BROLL_LENGTH, brollAt, longestShot, parseBroll, type BrollShot } from "@launchreel/core/broll";
 import { parseTransitions, type PlacedTransition, transitionDirs, transitionEffects, transitionJoints, type TransitionKind, transitionPlaces, TRANSITIONS, withTrims } from "@launchreel/core/transitions";
 import { cn } from "@/lib/cn";
+import type { BatchClip } from "@/lib/data";
 import { readPrefs, writePrefs } from "@/lib/prefs";
 import { NEW_PROJECT } from "@/components/shell/nav";
 import { ProjectTitle } from "@/components/shell/project-title";
@@ -172,6 +173,7 @@ export function ReelEditor({
   heard,
   notice,
   moreClips,
+  batch,
 }: {
   jobId: string;
   name: string;
@@ -204,8 +206,18 @@ export function ReelEditor({
   notice?: React.ReactNode;
   /** The Clipper's other clips cut with this one, in the Library: a click opens one (a local clip's editor). */
   moreClips?: MoreClip[];
+  /** The Clipper's other clips cut with this one (an uploaded reel's): in the Library, each opening its own editor. */
+  batch?: BatchClip[];
 }) {
   const router = useRouter();
+  const libraryClips: MoreClip[] | undefined = moreClips ?? batch?.map((c) => ({
+    title: c.title,
+    length: c.length,
+    thumb: c.thumb,
+    note: c.ready ? undefined : c.failed ? "Failed" : "Making…",
+    // One still being cut opens on its first cut being made, then its editor.
+    onOpen: () => router.push(`/dashboard/videos/${c.id}/edit`),
+  }));
   const [history, setHistory] = useState<History>({ past: [], present: { options, edit }, future: [] });
   const [exported, setExported] = useState<Draft>({ options, edit });
   const draft = history.present;
@@ -1732,7 +1744,7 @@ export function ReelEditor({
                 setTab("Audio");
                 setTimelinePick({ kind: "music" });
               }}
-              more={moreClips}
+              more={libraryClips}
             />
           )}
 

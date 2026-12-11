@@ -5,7 +5,7 @@ import { parseReel, REEL_EDIT_DAYS, reelEditable } from "@launchreel/core/reel";
 import { ButtonLink } from "@/components/ui/button";
 import { ReelEditor } from "@/components/reels/reel-editor";
 import { PrepareVideo } from "@/components/video/prepare-video";
-import { getVideo } from "@/lib/data";
+import { batchClips, getVideo } from "@/lib/data";
 import { projectName } from "@/lib/project-name";
 import { readEdit } from "@/lib/reel-edits";
 import { requireUser } from "@/lib/user";
@@ -54,6 +54,8 @@ export default async function EditReelPage({ params, searchParams }: { params: P
       </div>
     );
   }
+  // A clip the Clipper cut with others: they sit in its Library, a click opening each.
+  const batch = !product && reel.batch ? await batchClips(user.id, id, reel.batch).catch(() => []) : [];
   return (
     <ReelEditor
       jobId={id}
@@ -70,6 +72,9 @@ export default async function EditReelPage({ params, searchParams }: { params: P
       // What the customer asked for when they made it from a reel template, until they've exported an edit.
       askFirst={!product && !reel.export && job.notes ? job.notes : undefined}
       watermark={job.watermark}
+      batch={batch}
+      // The Library first, so the batch's other clips are in sight.
+      startOnMedia={batch.length > 0}
     />
   );
 }

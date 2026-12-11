@@ -125,13 +125,13 @@ const DRAWABLE = /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script
  * Word timings for the speech. The container asks the render Worker (Workers AI Whisper); a laptop asks OpenAI, whose
  * words come without punctuation, so it's copied back from the transcript.
  */
-async function transcribe(wav: string, language: ReelLanguage): Promise<{ words: Word[]; language: string | null }> {
+async function transcribe(wav: string, language: ReelLanguage, vad = true): Promise<{ words: Word[]; language: string | null }> {
   const audio = readFileSync(wav);
   const code = language === "hinglish" ? "hi" : language === "en" ? "en" : "auto";
   if (process.env.HYPED_TIMINGS_URL) {
     const res = await fetchWithRetry(
       process.env.HYPED_TIMINGS_URL,
-      { method: "POST", headers: { "content-type": "audio/wav", "x-hyped-language": code, "x-hyped-vad": "1" }, body: audio },
+      { method: "POST", headers: { "content-type": "audio/wav", "x-hyped-language": code, ...(vad ? { "x-hyped-vad": "1" } : {}) }, body: audio },
       "the word-timing service",
       150_000,
     );
@@ -164,7 +164,51 @@ const CHUNK_SECONDS = 8 * 60;
 
 /** Word timings for the whole speech: in one request, or in parts for long videos, put back on the video's clock. */
 async function transcribeAll(wav: string, duration: number, language: ReelLanguage, pauses: [number, number][]): Promise<{ words: Word[]; language: string | null }> {
-  if (duration <= CHUNK_SECONDS + 60) return transcribe(wav, language);
+  const heard = await transcribeParts(wav, duration, language, pauses, true);
+  // The word-timing service's voice filter (VAD) leaves out singing, chanting and speech over loud music, so a song's
+  // captions stopped halfway. When much of the sound has no words, it's heard again without the filter, and the
+  // hearing that covers more of the sound is kept (the filter stays the default: it keeps Whisper from inventing words
+  // in noise).
+  if (!process.env.HYPED_TIMINGS_URL) return heard;
+  const missed = unheard(heard.words, duration, pauses);
+  if (missed < Math.max(6, 0.2 * sounding(duration, pauses))) return heard;
+  log(`${Math.round(missed)} s of sound with no words: hearing it again without the voice filter`);
+  const again = await transcribeParts(wav, duration, language, pauses, false).catch((e) => (log(`second hearing failed: ${(e as Error).message}`), null));
+  if (!again) return heard;
+  const missedAgain = unheard(again.words, duration, pauses);
+  log(`without the filter: ${again.words.length} words, ${Math.round(missedAgain)} s with none (with it: ${heard.words.length}, ${Math.round(missed)} s)`);
+  return missedAgain < missed - 3 ? again : heard;
+}
+
+/** Seconds of the recording that aren't silent (silencedetect's pauses left out). */
+function sounding(duration: number, pauses: [number, number][]): number {
+  return Math.max(0, duration - pauses.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, duration) - a), 0));
+}
+
+/** Seconds of sound with no word near (1.5 s either side), counting only stretches of 4 s or more. */
+function unheard(words: Word[], duration: number, pauses: [number, number][]): number {
+  const STEP = 0.25;
+  const steps = Math.ceil(duration / STEP);
+  const covered = new Uint8Array(steps);
+  const mark = (a: number, b: number) => {
+    for (let k = Math.max(0, Math.floor(a / STEP)); k < Math.min(steps, Math.ceil(b / STEP)); k++) covered[k] = 1;
+  };
+  for (const w of words) mark(w.start - 1.5, w.end + 1.5);
+  for (const [a, b] of pauses) mark(a, b);
+  let missed = 0;
+  let run = 0;
+  for (let k = 0; k < steps; k++) {
+    if (!covered[k]) run += STEP;
+    else {
+      if (run >= 4) missed += run;
+      run = 0;
+    }
+  }
+  return missed + (run >= 4 ? run : 0);
+}
+
+async function transcribeParts(wav: string, duration: number, language: ReelLanguage, pauses: [number, number][], vad: boolean): Promise<{ words: Word[]; language: string | null }> {
+  if (duration <= CHUNK_SECONDS + 60) return transcribe(wav, language, vad);
   const bounds = [0];
   while (duration - bounds[bounds.length - 1] > CHUNK_SECONDS + 60) {
     const target = bounds[bounds.length - 1] + CHUNK_SECONDS;
@@ -178,7 +222,7 @@ async function transcribeAll(wav: string, duration: number, language: ReelLangua
     const [a, b] = [bounds[k], bounds[k + 1]];
     const part = join(WORK, `speech-${k}.wav`);
     ffmpeg(["-ss", String(a), "-t", String(round(b - a)), "-i", wav, "-c:a", "pcm_s16le", part]);
-    const heard = await transcribe(part, language);
+    const heard = await transcribe(part, language, vad);
     detected ??= heard.language;
     words.push(...heard.words.map((w) => ({ ...w, start: round(w.start + a), end: round(w.end + a) })));
     rmSync(part, { force: true });

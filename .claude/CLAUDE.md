@@ -385,6 +385,14 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
     Older edits have no `quiet` and keep the old rule.
   - Measured: the qawwali has 0 silent stretches, so nothing is cut; a talk has 18 (5.6 s).
   - It needs a new runner image.
+- A Clipper batch in one editor (11 Dec, branch `launch/clipper-batch-library`; Taibanaz: two clips picked, the editor
+  showed one, and a song's captions stopped halfway):
+  - `/api/clipper/edit` gives every clip of one Edit the same `ReelJob.batch` {id, youtube?}. The editor page finds
+    the others (`batchClips` in `lib/data.ts`, a JSON path query) and the editor opens on its Library with them as
+    tiles ("Making…" while one is cut); a click opens that clip's editor. Clips cut before this have no batch.
+  - Captions: Workers AI Whisper's voice filter (VAD) drops singing. When 6 s or more (and a fifth of the sound) has
+    no words, the runner hears it again without the filter and keeps the hearing that covers more (`unheard` in
+    `runner/src/reel.ts`). Needs a new runner image; clips made before it keep their captions.
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket
