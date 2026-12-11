@@ -483,7 +483,7 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
       // The Clipper's reels: the clip is cut first, and becomes the reel's own upload.
       if (reel.clip) {
         const uncut = reel;
-        reel = await step.do("cut clip", { retries: { limit: 2, delay: "30 seconds", backoff: "exponential" }, timeout: "15 minutes" }, async () => this.cutClip(jobId, job.userId, uncut));
+        reel = await step.do("cut clip", { retries: { limit: 4, delay: "20 seconds", backoff: "exponential" }, timeout: "15 minutes" }, async () => this.cutClip(jobId, job.userId, uncut));
       }
       if (!reel) throw new NonRetryableError("Upload missing: the clip wasn't cut");
       const made = reel;
@@ -630,7 +630,13 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
         if (r.success) break;
         console.error(`job ${jobId}: clip download${clients ? " (mweb)" : ""} failed: ${tail(r)}`);
       }
-      if (!r?.success) throw new Error(`Clip download failed: ${r ? tail(r) : "no try"}`);
+      if (!r?.success) {
+        // YouTube turns away some of the containers' addresses and not others (11 Dec 2026: of two clips cut at once,
+        // one downloaded and one met "confirm you're not a bot", three times in a row on the same container). So the
+        // container is let go: the step's next try starts a new one, which often has another address.
+        if (r && /not a bot|Sign in to confirm/i.test(r.stderr + r.stdout)) await sandbox.destroy().catch(() => {});
+        throw new Error(`Clip download failed: ${r ? tail(r) : "no try"}`);
+      }
     } else {
       const source = await this.env.VIDEOS.get(reel.key);
       if (!source) throw new NonRetryableError(`Upload missing: ${reel.key}`);
