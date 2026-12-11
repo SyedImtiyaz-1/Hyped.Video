@@ -55,6 +55,14 @@ RUN useradd --create-home agent && mkdir -p /workspace /home/agent/.codex && cho
 # Keep the base image's ENTRYPOINT: the Sandbox control server must keep running.
 
 # The Clipper's YouTube links (docs/CLIPPER.md): yt-dlp downloads only a picked clip's stretch (render's cutClip), in a
-# Python environment of its own; Node (above) runs YouTube's player code for it. Last, so a new yt-dlp rebuilds only this.
-RUN python3 -m venv /opt/ytdlp && /opt/ytdlp/bin/pip install --no-cache-dir --default-timeout=120 --retries 10 "yt-dlp[default]" \
+# Python environment of its own; Node 22 (above) runs YouTube's player code for it. YouTube answers server IPs "confirm
+# you're not a bot", so bgutil's PO token provider (GPL-3.0, run as a separate script, script mode: no server to keep
+# running) makes the token a browser would send; its yt-dlp plugin and its script are pinned to the same version.
+# yt-dlp needs Python 3.11 or newer since 2026.12 (on Ubuntu 22.04's 3.10, pip quietly installs an older yt-dlp whose
+# challenge solver YouTube's player has outgrown), so its environment uses python3.11.
+# Last, so a new yt-dlp rebuilds only this.
+RUN apt-get update && apt-get install -y --no-install-recommends python3.11 python3.11-venv && rm -rf /var/lib/apt/lists/* \
+    && python3.11 -m venv /opt/ytdlp && /opt/ytdlp/bin/pip install --no-cache-dir --default-timeout=120 --retries 10 "yt-dlp[default]" bgutil-ytdlp-pot-provider==2.0.2 \
+    && git clone --depth 1 --single-branch --branch 2.0.2 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/bgutil \
+    && cd /opt/bgutil/server && npm ci --no-audit --no-fund && npx tsc && chmod -R a+rX /opt/bgutil \
     && /opt/ytdlp/bin/yt-dlp --version

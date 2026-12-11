@@ -127,3 +127,73 @@ export function youtubeId(url: string): string | null {
   const m = url.trim().match(/^(?:https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/i);
   return m ? m[1] : null;
 }
+
+/**
+ * The best moments in a transcript: one structured call to the plan's small model (`ask` sends it with whichever key
+ * the caller holds), then cleanMoments. YouTube links and uploads both come here.
+ */
+export async function pickMoments(
+  meta: { title: string; duration: number },
+  lines: readonly TranscriptLine[],
+  model: string,
+  ask: (request: object) => Promise<string>,
+): Promise<{ clips: ClipMoment[] } | { error: string; status: number }> {
+  let raw: unknown;
+  try {
+    const text = await ask({
+      model,
+      reasoning_effort: "low",
+      messages: clipperMessages(meta, lines),
+      response_format: { type: "json_schema", json_schema: { name: "clips", strict: true, schema: CLIPPER_SCHEMA } },
+    });
+    raw = (JSON.parse(text) as { clips?: unknown }).clips;
+  } catch {
+    return { error: "Finding the moments didn't work. Try again in a moment.", status: 502 };
+  }
+  const clips = cleanMoments(raw, lines, meta.duration);
+  if (!clips.length) return { error: "No clear moments in that video. Try a talk, podcast or interview.", status: 422 };
+  return { clips };
+}
+
+/** How many videos a customer can find clips in a day (rolling 24 hours), YouTube links and uploads together. Finding is free. */
+export const CLIPPER_DAILY = 3;
+
+/**
+ * An upload's Find clips run (live site): the web app writes it as "running" and starts the render workflow, which
+ * hears the audio (Workers AI Whisper), picks the moments and writes it back "done" or "failed". Kept in the private
+ * bucket at clipperRunKey; the web app reads it for the page.
+ */
+export type ClipperRun = {
+  status: "running" | "done" | "failed";
+  /** When it started (ms). */
+  at: number;
+  /** The uploaded video (uploads/<user>/…) and its file name and length, as the browser measured them. */
+  key: string;
+  name: string;
+  duration: number;
+  clips?: ClipMoment[];
+  error?: string;
+};
+
+/** A run id: when it started (ms, so the daily count reads the names alone) and a random part. YouTube finds end in -yt-<id>. */
+export const clipperRunId = (at: number, youtube?: string) => `${at}-${youtube ? `yt-${youtube}` : crypto.randomUUID().slice(0, 8)}`;
+export const CLIPPER_RUN_ID = /^\d{13}-(yt-[\w-]{11}|[0-9a-f]{8})$/;
+export const clipperRunsPrefix = (userId: string) => `cache/clipper/runs/${userId}/`;
+export const clipperRunKey = (userId: string, run: string) => `${clipperRunsPrefix(userId)}${run}.json`;
+
+/**
+ * Whisper's segments as transcript lines, on the video's clock (`offset`: where this part of the audio starts). Empty
+ * and repeated lines (Whisper's loops over music or silence) are dropped.
+ */
+export function linesFromSegments(segments: readonly { start?: number; end?: number; text?: string }[], offset: number): TranscriptLine[] {
+  const lines: TranscriptLine[] = [];
+  for (const seg of segments) {
+    const text = (seg.text ?? "").replace(/\s+/g, " ").trim();
+    const start = Number(seg.start);
+    const end = Number(seg.end);
+    if (!text || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+    if (lines.length && lines[lines.length - 1].text === text) continue;
+    lines.push({ start: Math.round((start + offset) * 10) / 10, end: Math.round((end + offset) * 10) / 10, text: text.slice(0, 400) });
+  }
+  return lines;
+}

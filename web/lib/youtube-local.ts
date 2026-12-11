@@ -26,7 +26,7 @@ function run(args: string[], timeoutMs: number): Promise<string> {
 
 // ffmpeg for yt-dlp's cuts: FFMPEG, else the one `python -m pip install --user imageio-ffmpeg` brings.
 let ffmpeg: Promise<string> | null = null;
-function ffmpegPath(): Promise<string> {
+export function ffmpegPath(): Promise<string> {
   if (process.env.FFMPEG) return Promise.resolve(process.env.FFMPEG);
   ffmpeg ??= new Promise((resolve, reject) => {
     const child = spawn(process.env.PYTHON ?? "python", ["-c", "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"], { windowsHide: true });

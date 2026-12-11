@@ -9,10 +9,14 @@ import { uploadVideo } from "@/components/reels/upload";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { handClip, keepClipperClips } from "@/lib/clip-handoff";
-import { ClipPlayer } from "./clip-player";
+import { ClipPlayer, FileClipPlayer } from "./clip-player";
 import { cn } from "@/lib/cn";
 
-export type ClipVideo = { id: string; title: string; channel: string | null; duration: number };
+/**
+ * The video the clips were found in: a YouTube video (its id), or the customer's upload (`upload`: its key in our bucket
+ * on the live site, or its file on this computer in local development; id "upload-…").
+ */
+export type ClipVideo = { id: string; title: string; channel: string | null; duration: number; upload?: { key?: string; file?: string } };
 
 /** A picked clip on its way to the editor: being cut, cut (its file on this computer), or not cut. */
 type Cut = { state: "cutting"; since: number } | { state: "ready"; path: string } | { state: "failed"; error: string };
@@ -41,7 +45,7 @@ function keepUpload(video: string, key: string | null) {
 }
 
 /** An upload's type from the browser, or from the file name when the browser doesn't say (common for .mov). */
-function videoType(file: File): ReelUploadType | null {
+export function videoType(file: File): ReelUploadType | null {
   const type = file.type.toLowerCase();
   const ext = file.name.split(".").pop()?.toLowerCase();
   if (type === "video/mp4" || type === "video/x-m4v" || ext === "mp4" || ext === "m4v") return "video/mp4";
@@ -73,7 +77,7 @@ function saveCuts(video: string, cuts: Record<number, Cut>) {
  * (local development: /api/local/clipper/cut saves it to Videos\\Hyped clips) and opens the first in the editor; the
  * others wait here with Open in editor.
  */
-export function ClipResults({ video, clips }: { video: ClipVideo; clips: ClipMoment[] }) {
+export function ClipResults({ video, clips, fileUrl }: { video: ClipVideo; clips: ClipMoment[]; fileUrl?: string | null }) {
   const router = useRouter();
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [playing, setPlaying] = useState<number | null>(null);
@@ -117,7 +121,7 @@ export function ClipResults({ video, clips }: { video: ClipVideo; clips: ClipMom
     const res = await fetch("/api/local/clipper/cut", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ video: video.id, start: c.start, end: c.end, title: c.title }),
+      body: JSON.stringify({ ...(video.upload?.file ? { file: video.upload.file } : { video: video.id }), start: c.start, end: c.end, title: c.title }),
     }).catch(() => null);
     const body = (await res?.json().catch(() => null)) as { path?: string; error?: string } | null;
     if (!res?.ok || !body?.path) {
@@ -141,7 +145,7 @@ export function ClipResults({ video, clips }: { video: ClipVideo; clips: ClipMom
     handClip(new File([await res.blob()], name, { type: res.headers.get("content-type") ?? "video/mp4" }));
     // Every clip cut here goes to the editor's Library with it (this tab), to open in turn.
     const ready = together ?? [...Object.entries(cuts).flatMap(([k, c]) => (c.state === "ready" && Number(k) !== i ? [{ i: Number(k), path: c.path }] : [])), { i, path }].sort((a, b) => a.i - b.i);
-    keepClipperClips(ready.map((r) => ({ title: clips[r.i].title, path: r.path, length: clips[r.i].end - clips[r.i].start, thumb: `https://i.ytimg.com/vi/${video.id}/mqdefault.jpg` })), path);
+    keepClipperClips(ready.map((r) => ({ title: clips[r.i].title, path: r.path, length: clips[r.i].end - clips[r.i].start, thumb: video.upload ? "" : `https://i.ytimg.com/vi/${video.id}/mqdefault.jpg` })), path);
     router.push("/dashboard/edit/local");
   }
 
@@ -177,14 +181,17 @@ export function ClipResults({ video, clips }: { video: ClipVideo; clips: ClipMom
     }
   }
 
-  /** Each picked clip, cut from the uploaded file on our servers, a reel project; the editor opens on the first. */
-  async function makeClips(order: number[], key: string) {
+  /**
+   * Each picked clip a reel project on our servers, the editor opening on the first: cut from the upload (`key`), or
+   * downloaded from YouTube, only its stretch (no key).
+   */
+  async function makeClips(order: number[], key: string | null) {
     setWorking({ at: 1, of: order.length });
     setNow(Date.now());
     const res = await fetch("/api/clipper/edit", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ video: video.id, key, owned: true, clips: order.map((i) => ({ start: clips[i].start, end: clips[i].end, title: clips[i].title })) }),
+      body: JSON.stringify({ video: video.upload ? undefined : video.id, ...(key ? { key } : {}), owned: true, clips: order.map((i) => ({ start: clips[i].start, end: clips[i].end, title: clips[i].title })) }),
     }).catch(() => null);
     const body = (await res?.json().catch(() => null)) as { ids?: string[]; note?: string; error?: string; upgrade?: boolean } | null;
     if (!res?.ok || !body?.ids?.length) {
@@ -201,15 +208,12 @@ export function ClipResults({ video, clips }: { video: ClipVideo; clips: ClipMom
     const order = [...picked].sort((a, b) => a - b);
     if (!order.length || working) return;
     setNote(null);
-    // The live site: YouTube doesn't let servers download, so the customer's own file of the video is uploaded once (kept
-    // for this tab) and each picked clip is cut from it into a reel project (/api/clipper/edit); the editor opens on
-    // the first while it's made, the others wait in Projects.
+    // The live site: each picked clip becomes a reel project (/api/clipper/edit), downloaded from YouTube by our servers
+    // or cut from the upload it was found in (or the customer's own file of the YouTube video, if they gave it); the
+    // editor opens on the first while it's made, the others wait in Projects.
     if (process.env.NODE_ENV === "production") {
       if (order.length > CLIP_BATCH_MAX) return setNote(`Pick up to ${CLIP_BATCH_MAX} clips at a time. Make more after these.`);
-      const key = keptUpload(video.id);
-      if (key) return void makeClips(order, key);
-      fileInput.current?.click();
-      return;
+      return void makeClips(order, video.upload?.key ?? keptUpload(video.id));
     }
     const done: { i: number; path: string }[] = [];
     for (const [k, i] of order.entries()) {
@@ -249,7 +253,29 @@ export function ClipResults({ video, clips }: { video: ClipVideo; clips: ClipMom
           return (
             <li key={`${c.start}-${c.end}`} className={cn("overflow-hidden rounded-2xl border bg-background-100 transition-colors", on ? "border-brand" : "border-gray-alpha-400")}>
               <div className="relative aspect-video bg-black">
-                {playing === i ? (
+                {video.upload ? (
+                  fileUrl ? (
+                    playing === i ? (
+                      <FileClipPlayer src={fileUrl} start={c.start} end={c.end} title={c.title} />
+                    ) : (
+                      <button type="button" onClick={() => setPlaying(i)} className="group absolute inset-0" aria-label={`Play ${c.title}`}>
+                        {/* The clip's first frame, from the file on this computer. */}
+                        <video src={`${fileUrl}#t=${c.start.toFixed(1)}`} preload="metadata" muted playsInline className="size-full object-contain opacity-80 transition-opacity group-hover:opacity-100" />
+                        <span className="absolute inset-0 m-auto flex size-11 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition-transform group-hover:scale-110">
+                          <Play className="size-5" fill="currentColor" />
+                        </span>
+                        <span className="absolute bottom-2 left-2 rounded bg-black/70 px-1.5 py-0.5 text-xs font-medium text-white tabular-nums">
+                          {clock(c.start)}–{clock(c.end)} · {length}s
+                        </span>
+                      </button>
+                    )
+                  ) : (
+                    // Back on the page later, the file isn't open any more: the clip's times only.
+                    <span className="absolute inset-0 flex items-center justify-center text-sm text-white/80 tabular-nums">
+                      {clock(c.start)}–{clock(c.end)} · {length}s
+                    </span>
+                  )
+                ) : playing === i ? (
                   <ClipPlayer video={video.id} start={c.start} end={c.end} title={c.title} />
                 ) : (
                   <button type="button" onClick={() => setPlaying(i)} className="group absolute inset-0" aria-label={`Play ${c.title}`}>
@@ -319,6 +345,12 @@ export function ClipResults({ video, clips }: { video: ClipVideo; clips: ClipMom
         <div className="flex items-center gap-3">
           {note && <span className="text-xs text-red-900">{note}</span>}
           {/* Live: the customer's own file of the video, picked when Edit is pressed (YouTube doesn't let servers download). */}
+          {process.env.NODE_ENV === "production" && !video.upload && picked.size > 0 && !working && !sending && (
+            // If YouTube won't let our servers download a clip, the customer's own file of the video still works.
+            <button type="button" onClick={() => fileInput.current?.click()} className="text-xs text-gray-900 underline-offset-2 hover:text-gray-1000 hover:underline">
+              Have the video file? Use it instead
+            </button>
+          )}
           <input ref={fileInput} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" className="hidden" onChange={(e) => (void sendFile(e.target.files?.[0]), (e.target.value = ""))} />
           <Button variant="primary" disabled={!picked.size || Boolean(working) || Boolean(sending) || opening !== null} onClick={edit}>
             {working || sending ? <LoaderCircle className="size-4 animate-spin" /> : <Pencil className="size-4" />}

@@ -1,17 +1,18 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { CLIP_BATCH_MAX, CLIP_LENGTH } from "@launchreel/core/clipper";
-import { creditsForReel, grantCredits, REEL_DEFAULTS, REEL_MAX_BYTES, spendCredits, type ReelJob } from "@launchreel/core";
+import { creditsForReel, grantCredits, REEL_DEFAULTS, REEL_MAX_BYTES, spendCredits, youtubeClipKey, type ReelJob } from "@launchreel/core";
 import { getDb, startRender } from "@/lib/db";
 import { isDemo } from "@/lib/demo";
 import { looksLikeVideo, ownsUploadKey, uploadStore } from "@/lib/reel-uploads";
 import { requireUser } from "@/lib/user";
 
 const Body = z.object({
-  // The YouTube video the clips were found in, and the customer's own file of it, uploaded (/api/reels/uploads):
-  // YouTube doesn't let servers download, so the clips are cut from the upload.
-  video: z.string().regex(/^[\w-]{11}$/),
-  key: z.string().max(200),
+  // Where the clips come from: the YouTube video they were found in (render downloads each clip's stretch), or an
+  // upload (/api/reels/uploads: a video found by Find clips in an upload, or the customer's own file of the YouTube
+  // video), each clip cut from it. The upload wins when both are sent.
+  video: z.string().regex(/^[\w-]{11}$/).optional(),
+  key: z.string().max(200).optional(),
   // The customer's tick on the Clipper page: the video is theirs to clip.
   owned: z.literal(true),
   clips: z
@@ -31,9 +32,9 @@ const CLIPPER_ACTIVE_MAX = 15;
 
 /**
  * The Clipper's Edit on the live site (docs/CLIPPER.md): each picked clip becomes a reel of its own, charged as a reel
- * of its length. The clips were found in a YouTube video; YouTube blocks downloads from servers ("confirm you're not a
- * bot", tested 10 Dec 2026), so the customer uploads their file of it and the render container cuts each clip from
- * that (cutClip), then makes the reel as from an upload. The editor opens on the first while it's made; the others wait
+ * of its length. A YouTube video's clips are downloaded by the render container, only their stretch (cutClip: yt-dlp with
+ * a PO token from bgutil, since YouTube answers server IPs "confirm you're not a bot"); an upload's are cut from it. Then
+ * each is made as a reel from an upload. The editor opens on the first while it's made; the others wait
  * in Projects. Credits run out part way: the clips started so far stay, and the answer says how many didn't start.
  */
 export async function POST(req: Request) {
@@ -45,15 +46,18 @@ export async function POST(req: Request) {
     const many = parsed.error.issues.some((i) => i.path[0] === "clips" && i.code === "too_big");
     return NextResponse.json({ error: owned ? "Tick that the video is yours to clip first." : many ? `Pick up to ${CLIP_BATCH_MAX} clips at a time.` : "Those clips couldn't be read." }, { status: 400 });
   }
-  const { clips, key } = parsed.data;
-  if (!ownsUploadKey(user.id, key)) return NextResponse.json({ error: "Upload not found" }, { status: 404 });
+  const { clips, key, video } = parsed.data;
+  if (!key && !video) return NextResponse.json({ error: "Those clips couldn't be read." }, { status: 400 });
+  if (key && !ownsUploadKey(user.id, key)) return NextResponse.json({ error: "Upload not found" }, { status: 404 });
   if (clips.some((c) => c.end - c.start < CLIP_LENGTH.min - 3 || c.end - c.start > CLIP_LENGTH.max + 5)) {
     return NextResponse.json({ error: `Clips are ${CLIP_LENGTH.min} to ${CLIP_LENGTH.max} seconds long.` }, { status: 400 });
   }
 
-  const upload = await (await uploadStore()).head(key);
-  if (!upload) return NextResponse.json({ error: "We couldn't find your upload. Please upload the video again." }, { status: 404 });
-  if (upload.size > REEL_MAX_BYTES || !looksLikeVideo(upload.start)) return NextResponse.json({ error: "That file isn't a video we can read. Upload an MP4, MOV or WebM." }, { status: 415 });
+  if (key) {
+    const upload = await (await uploadStore()).head(key);
+    if (!upload) return NextResponse.json({ error: "We couldn't find your upload. Please upload the video again." }, { status: 404 });
+    if (upload.size > REEL_MAX_BYTES || !looksLikeVideo(upload.start)) return NextResponse.json({ error: "That file isn't a video we can read. Upload an MP4, MOV or WebM." }, { status: 415 });
+  }
 
   const db = await getDb();
   const active = await db.job.count({ where: { userId: user.id, status: { in: ["QUEUED", "RUNNING"] } } });
@@ -74,13 +78,13 @@ export async function POST(req: Request) {
       ...REEL_DEFAULTS,
       look: {},
       fonts: [...REEL_DEFAULTS.fonts],
-      key,
+      key: key ?? youtubeClipKey(video!),
       fileName: `${title}.mp4`,
       bytes: 0,
       durationSec: length,
       width: null,
       height: null,
-      clip: { start: c.start, end: c.end },
+      clip: { start: c.start, end: c.end, ...(key ? {} : { youtube: video }) },
     };
     const job = await db.job.create({
       data: {
