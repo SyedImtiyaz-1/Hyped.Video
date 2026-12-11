@@ -416,12 +416,12 @@ async function askJson<T>(model: string, system: string, prompt: string, name: s
  */
 async function romanize(words: Word[], model: string): Promise<Word[]> {
   const system =
-    "You write Roman-script Hinglish, the way Indian creators type captions: English words in normal English spelling (customer, sales, double), Hindi words in simple phonetic Roman spelling without diacritics (aaj, main, aapko, bataungi). Numbers as digits. Keep punctuation attached to its word, write । as a full stop, and where a sentence or clause ends without punctuation, add a full stop, comma or question mark to its last word.";
+    "You write Roman-script Hinglish, the way Indian creators type captions: English words in normal English spelling (customer, sales, double), Hindi, Urdu and other words in another script in simple phonetic Roman spelling without diacritics (aaj, main, aapko, bataungi, mohabbat). Numbers as digits. Keep punctuation attached to its word, write । as a full stop, and where a sentence or clause ends without punctuation, add a full stop, comma or question mark to its last word.";
   const schema = { type: "object", additionalProperties: false, required: ["words"], properties: { words: { type: "array", items: { type: "string" } } } };
   const out: Word[] = [];
   for (let from = 0; from < words.length; from += 200) {
     const batch = words.slice(from, from + 200);
-    const linesUp = (ws: string[]) => ws.length === batch.length && ws.every((w) => w && !DEVANAGARI.test(w));
+    const linesUp = (ws: string[]) => ws.length === batch.length && ws.every((w) => w && DRAWABLE.test(w));
     let romanized: string[] = [];
     for (let attempt = 1; attempt <= 2 && !linesUp(romanized); attempt++) {
       const prompt = `Romanize each word. Return exactly ${batch.length} strings, one per input word, in the same order.\n${batch.map((w, i) => `${i}: ${w.text}`).join("\n")}`;
@@ -2384,7 +2384,9 @@ async function main() {
       timedMinutes = duration / 60;
       words = tidy(heard.words, duration, pauses);
       if (!words.length) throw new Error("No speech: nothing was recognized");
-      if (words.some((w) => DEVANAGARI.test(w.text))) words = await romanize(words, spec.model);
+      // Words in a script the caption fonts can't draw (Hindi's Devanagari; Urdu's script, which Whisper writes for a
+      // qawwali) are written in Roman script, as creators type them.
+      if (words.some((w) => DEVANAGARI.test(w.text) || !DRAWABLE.test(w.text))) words = await romanize(words, spec.model);
       if (!words.every((w) => DRAWABLE.test(w.text))) throw new Error(`Unsupported language: ${heard.language ?? "unknown"}`);
       log(`${words.length} words (${heard.language ?? "language not reported"})`);
     }
