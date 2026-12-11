@@ -306,7 +306,7 @@ export function chatContext(draft: ChatDraft, playhead: number, video?: VideoSou
 }
 
 /** The long pauses cut_pauses would cut now: those not inside a cut already. */
-const pausesLeft = (edit: ReelEdit) => pauseTrims(edit.words, edit.duration).filter((t) => trimAt(edit.trims, (t.start + t.end) / 2) < 0);
+const pausesLeft = (edit: ReelEdit) => pauseTrims(edit.words, edit.duration, edit.quiet).filter((t) => trimAt(edit.trims, (t.start + t.end) / 2) < 0);
 
 type RawOp = Partial<Record<string, unknown>> & { op?: unknown };
 /** A transition's way, when its kind has that one (else its default, or none for kinds without one). */
@@ -784,7 +784,7 @@ export function applyChatOps(draft: ChatDraft, ops: readonly ChatOp[]): ChatDraf
         break;
       }
       case "cut_pauses":
-        edit = withTrims(edit, parseTrims([...edit.trims, ...pauseTrims(edit.words, edit.duration)], edit.duration));
+        edit = withTrims(edit, parseTrims([...edit.trims, ...pauseTrims(edit.words, edit.duration, edit.quiet)], edit.duration));
         break;
       case "restore_cuts":
         edit = withTrims(edit, op.reason === "all" ? [] : edit.trims.filter((t) => t.reason !== op.reason));

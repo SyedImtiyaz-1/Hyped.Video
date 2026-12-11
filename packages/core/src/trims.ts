@@ -194,8 +194,31 @@ const PAUSE_BEFORE = 0.18;
 const LEAD_IN = 0.25;
 const TAIL = 0.6;
 
-/** Trims for the long pauses between words (and before the first and after the last), from the word timings alone. */
-export function pauseTrims(words: readonly { start: number; end: number }[], duration: number): Trim[] {
+/** A pause trim's shortest piece once it's kept to the quiet: shorter ones aren't worth a jump. */
+const QUIET_MIN = 0.3;
+
+/**
+ * Trims for the long pauses between words (and before the first and after the last). A gap between words isn't always
+ * dead air: music, a song, applause or someone doing something can fill it. With `quiet` (the stretches the recording is
+ * actually silent, ReelEdit.quiet), only the silent parts of a gap are cut; without it (edits made before 11 Dec 2026),
+ * the word timings alone decide.
+ */
+export function pauseTrims(words: readonly { start: number; end: number }[], duration: number, quiet?: readonly (readonly [number, number])[]): Trim[] {
+  const gaps = wordGaps(words, duration);
+  if (!quiet) return gaps;
+  const out: Trim[] = [];
+  for (const g of gaps) {
+    for (const [a, b] of quiet) {
+      const start = Math.max(g.start, a);
+      const end = Math.min(g.end, b);
+      if (end - start >= QUIET_MIN) out.push({ start: round(start), end: round(end), reason: "pause" });
+    }
+  }
+  return out;
+}
+
+/** The long gaps between words (and before the first and after the last), from the word timings alone. */
+function wordGaps(words: readonly { start: number; end: number }[], duration: number): Trim[] {
   if (!words.length) return [];
   const out: Trim[] = [];
   const [first, last] = [words[0], words[words.length - 1]];

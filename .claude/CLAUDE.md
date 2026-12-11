@@ -374,6 +374,17 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   - Edit sends YouTube clips with no file; "Have the video file? Use it instead" stays as the fallback.
   - The live site will tell whether a PO token is enough from Cloudflare. If not: an Oracle free VM, then Webshare free
     proxies, then a paid residential proxy (docs/CLIPPER.md).
+  PR #39 merged 11 Dec. On the live site, YouTube clips downloaded at 1080p from Cloudflare (two clips, about 2 minutes
+  each). Find clips still meets YouTube's limit at times.
+- Pauses keep sound (11 Dec, branch `fix/pauses-keep-sound`; Taibanaz: "koi bhi user apni clip editor me dekhe to bina
+  atke chlna chahiye").
+  - The problem: two Clipper clips of a qawwali came out as 4.7 s of 26.5 s and 2.3 s of 38.8 s. Pauses were the gaps
+    between recognised words, so music was cut as "pause".
+  - The fix: `pauseTrims(words, duration, quiet)` cuts only the gaps' truly silent parts. `ReelEdit.quiet` comes from the
+    runner's silencedetect (-35 dB) and is kept in the edit, so the editor's Cut pauses and Ask AI follow it too.
+    Older edits have no `quiet` and keep the old rule.
+  - Measured: the qawwali has 0 silent stretches, so nothing is cut; a talk has 18 (5.6 s).
+  - It needs a new runner image.
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket
