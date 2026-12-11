@@ -21,7 +21,14 @@ export function shapeName(width: number, height: number) {
  * that edits it. Several uploads a video (clips, photos, audio) are on the roadmap, so Add says so rather than working.
  */
 /** Another clip from the same Clipper run, shown beside this one; a click opens it in the editor. */
-export type MoreClip = { title: string; length: number; thumb: string; onOpen: () => void };
+export type MoreClip = {
+  title: string;
+  length: number;
+  thumb: string;
+  onOpen: () => void;
+  /** Shown on the tile beside its length ("Making…" while it's being cut). */
+  note?: string;
+};
 
 export function MediaPanel({
   name,
@@ -97,7 +104,7 @@ export function MediaPanel({
             <span className="relative block aspect-[4/5] overflow-hidden rounded-lg bg-black">
               {/* eslint-disable-next-line @next/next/no-img-element -- YouTube's own thumbnail of the video it was cut from (none for an upload's clips) */}
               {c.thumb && <img src={c.thumb} alt="" className="absolute inset-0 size-full object-cover opacity-80 transition-opacity hover:opacity-100" />}
-              <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[11px] tabular-nums text-white">{clock(c.length)}</span>
+              <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[11px] tabular-nums text-white">{c.note ? `${c.note} · ${clock(c.length)}` : clock(c.length)}</span>
             </span>
             <span className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-gray-1000">
               <Play className="size-3 shrink-0 fill-current text-gray-900" />

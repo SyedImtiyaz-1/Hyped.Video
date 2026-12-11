@@ -53,6 +53,33 @@ export async function getVideo(userId: string, id: string): Promise<{ job: Job; 
   return { job, parent, revisions };
 }
 
+/** A clip cut in the same Clipper batch as another, for the editor's Library. */
+export type BatchClip = { id: string; title: string; length: number; thumb: string; ready: boolean; failed: boolean };
+
+/** The other clips of a Clipper batch (ReelJob.batch), oldest first: they open from the editor's Library. */
+export async function batchClips(userId: string, jobId: string, batch: { id: string; youtube?: string }): Promise<BatchClip[]> {
+  if (isDemo) return [];
+  const db = await getDb();
+  const jobs = await db.job.findMany({
+    where: { userId, kind: "reel", id: { not: jobId }, reel: { path: ["batch", "id"], equals: batch.id } },
+    orderBy: { createdAt: "asc" },
+    take: 20,
+    select: { id: true, title: true, sourceUrl: true, durationSec: true, status: true, posterUrl: true, reel: true },
+  });
+  return jobs.map((j) => {
+    const clip = (j.reel as { clip?: { start?: number; end?: number } } | null)?.clip;
+    const length = clip && typeof clip.start === "number" && typeof clip.end === "number" ? clip.end - clip.start : j.durationSec;
+    return {
+      id: j.id,
+      title: j.title || j.sourceUrl || "Clip",
+      length,
+      thumb: j.posterUrl ?? (batch.youtube ? `https://i.ytimg.com/vi/${batch.youtube}/mqdefault.jpg` : ""),
+      ready: j.status === "SUCCEEDED",
+      failed: j.status === "FAILED",
+    };
+  });
+}
+
 /** What a video's public share page (/v/<id>) may show: never a private repo's URL, never a reel's file name. */
 export type SharedVideo = Pick<Job, "id" | "kind" | "format" | "durationSec" | "posterUrl" | "template"> & { videoUrl: string; title: string };
 

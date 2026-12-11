@@ -105,7 +105,18 @@ export type ReelExport = { revision: number; status: "rendering" | "done" | "fai
  * Job.reel: the options plus the uploaded file, stored in R2 at uploads/<userId>/<random>.<ext> (kept REEL_EDIT_DAYS,
  * then the bucket's lifecycle rule deletes it), and the latest re-export.
  */
-export type ReelJob = ReelOptions & { key: string; fileName: string; bytes: number; durationSec: number; width: number | null; height: number | null; export?: ReelExport; video?: VideoSource; clip?: ReelClip };
+export type ReelJob = ReelOptions & { key: string; fileName: string; bytes: number; durationSec: number; width: number | null; height: number | null; export?: ReelExport; video?: VideoSource; clip?: ReelClip; batch?: ReelBatch };
+
+/**
+ * The Clipper's clips made by one Edit (11 Dec 2026): the editor shows the others of its batch in its Library, to open in
+ * turn, as the local editor does. `youtube`: the video they were found in, for its thumbnail.
+ */
+export type ReelBatch = { id: string; youtube?: string };
+function parseBatch(value: unknown): ReelBatch | null {
+  const v = (value ?? {}) as Partial<ReelBatch>;
+  if (typeof v.id !== "string" || !/^[\w-]{1,40}$/.test(v.id)) return null;
+  return { id: v.id, ...(typeof v.youtube === "string" && /^[\w-]{11}$/.test(v.youtube) ? { youtube: v.youtube } : {}) };
+}
 
 /**
  * A reel the Clipper made (docs/CLIPPER.md): a stretch of a longer video, cut by the render container before the reel is
@@ -457,6 +468,7 @@ export function parseReel(value: unknown): ReelJob | null {
     ...(v.captions === false ? { captions: false } : {}),
     ...(parseVideoSource(v.video) ? { video: parseVideoSource(v.video)! } : {}),
     ...(parseClip(v.clip) ? { clip: parseClip(v.clip)! } : {}),
+    ...(parseBatch(v.batch) ? { batch: parseBatch(v.batch)! } : {}),
     language: REEL_LANGUAGES.includes(v.language as ReelLanguage) ? (v.language as ReelLanguage) : REEL_DEFAULTS.language,
     // Reels from before cleanup cut nothing.
     cleanup: REEL_CLEANUPS.includes(v.cleanup as ReelCleanup) ? (v.cleanup as ReelCleanup) : "off",

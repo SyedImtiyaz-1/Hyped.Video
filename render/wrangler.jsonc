@@ -12,7 +12,7 @@
 			"class_name": "VideoSandbox",
 			// The runner's image, already pushed (npm run image:runner builds it from ../runner/Dockerfile with Docker, pushes
 			// it and writes its digest here), so a deploy needs no Docker: Cloudflare's build deploys render on every merge.
-			"image": "registry.cloudflare.com/5c31a288d49caf0e2d9ae90cd98543f0/hyped-render-videosandbox@sha256:ac75bf22a2dff75e693954e1dff61519bc7acc27396f9db770e8eb2c07d4de30",
+			"image": "registry.cloudflare.com/5c31a288d49caf0e2d9ae90cd98543f0/hyped-render-videosandbox@sha256:19cf3cfeb476f36d01f5d8b0a2caa43da5956429330657f45b06198d63556999",
 			"instance_type": "standard-4",
 			"max_instances": 20, // raise with your model provider rate limits; see docs/ARCHITECTURE.md
 			// A deploy replaces running containers; give in-flight renders up to 40 minutes to finish.

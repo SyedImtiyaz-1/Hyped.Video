@@ -67,6 +67,8 @@ export async function POST(req: Request) {
   const paid = await db.creditEntry.count({ where: { userId: user.id, reason: { startsWith: "purchase:" } } });
 
   const ids: string[] = [];
+  // The clips made together: each one's editor shows the others in its Library.
+  const batch = { id: crypto.randomUUID(), ...(video ? { youtube: video } : {}) };
   let left = { reels: user.reelCredits, credits: user.credits };
   for (const c of clips) {
     const length = Math.round((c.end - c.start) * 100) / 100;
@@ -85,6 +87,7 @@ export async function POST(req: Request) {
       width: null,
       height: null,
       clip: { start: c.start, end: c.end, ...(key ? {} : { youtube: video }) },
+      batch,
     };
     const job = await db.job.create({
       data: {

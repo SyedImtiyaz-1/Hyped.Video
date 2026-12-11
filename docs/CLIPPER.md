@@ -111,3 +111,14 @@ may not be enough from Cloudflare. Only the live site can tell. If it isn't enou
 1. A free server with its own IP (Oracle Cloud's Always Free tier) to download through.
 2. Webshare's free proxies.
 3. A paid residential proxy.
+
+## All picked clips in one editor (11 Dec 2026)
+
+- **Picking.** Up to `CLIP_BATCH_MAX` (5) clips an Edit. Picking stops there and says so; with more than 5 found,
+  "Select all" is "Select 5".
+- **The batch.** Every clip of one Edit gets the same `ReelJob.batch` {id, youtube?}. The editor page lists the
+  others (`batchClips` in `web/lib/data.ts`) and opens on its Library, where each is a tile ("Making…" while it's
+  cut). A click opens that clip's editor. This works for every customer; clips cut before it have no batch.
+- **Songs' captions.** Workers AI Whisper's voice filter (VAD) drops singing, so a qawwali's captions stopped halfway.
+  When 6 s or more (and a fifth of the sound) has no words, the runner hears it again without the filter and keeps
+  the hearing that covers more. It needs a new runner image.
