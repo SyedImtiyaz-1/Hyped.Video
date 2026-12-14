@@ -432,6 +432,10 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   answered 404. Fix (branch `fix/upload-ticket`): POST `/api/reels/uploads` gives a ticket (HMAC of key and upload id,
   12 hours, derived from CLERK_SECRET_KEY, `lib/upload-ticket.ts`); parts and complete send it as `x-upload-ticket`
   and are left out of protect() in middleware; a failed part now stops the others.
+  Merged as PR #47 (14 Dec); uploads then finished live. Next, the upload's Find clips said "Nobody speaks" on a
+  qawwali: Workers AI Whisper's voice filter heard 3 lines (85 s), without it 26 lines (169 s). Fix (branch
+  `fix/clipper-upload-singing`): findInUpload hears a part again without the filter when it left 6 s and a fifth
+  unheard (`mostlyUnheard`, `heardSeconds` in core's clipper.ts, the runner's rule) and keeps the fuller hearing.
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket
