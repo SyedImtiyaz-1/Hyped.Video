@@ -209,6 +209,9 @@ function limitBytes(max: number) {
 /** A stable number per customer (FNV-1a), so every customer's first video doesn't start on the same track. */
 const seedFor = (userId: string) => [...userId].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261) % 997;
 
+/** Where a YouTube clip's download container may be placed (Durable Object location hints), one picked a try. */
+const DOWNLOAD_REGIONS: DurableObjectLocationHint[] = ["wnam", "enam", "weur", "eeur", "apac", "oc"];
+
 const sandboxFor = (env: Env, jobId: string) =>
   // Container sleeps after 15 idle minutes, so an orphaned render can't run up a bill.
   getSandbox(env.Sandbox, jobId.toLowerCase(), { sleepAfter: "15m" });
@@ -612,15 +615,21 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
     if (!reel.clip.youtube) return this.cutClipIn(sandboxFor(this.env, jobId), jobId, userId, reel);
     // A YouTube clip downloads in a container of its own, named afresh each try: the job's own name gave every retry
     // the same container, so the same address YouTube had just turned away (14 Dec 2026). It's let go after.
-    const sandbox = sandboxFor(this.env, `${jobId}-dl-${crypto.randomUUID().slice(0, 8)}`);
+    // A new name alone still gave the same address (14 Dec 2026: 104.28.154.79, turned away 15 times out of 15): the
+    // container sits by its Durable Object, so the object is made in a region picked at random (its first call carries
+    // the location hint), and each try may get another region and so another address.
+    const name = `${jobId}-dl-${crypto.randomUUID().slice(0, 8)}`.toLowerCase();
+    const region = DOWNLOAD_REGIONS[Math.floor(Math.random() * DOWNLOAD_REGIONS.length)];
+    await this.env.Sandbox.get(this.env.Sandbox.idFromName(name), { locationHint: region }).exec("true").catch(() => {});
+    const sandbox = sandboxFor(this.env, name);
     try {
-      return await this.cutClipIn(sandbox, jobId, userId, reel);
+      return await this.cutClipIn(sandbox, jobId, userId, reel, region);
     } finally {
       await sandbox.destroy().catch(() => {});
     }
   }
 
-  private async cutClipIn(sandbox: ReturnType<typeof sandboxFor>, jobId: string, userId: string, reel: ReelJob): Promise<ReelJob> {
+  private async cutClipIn(sandbox: ReturnType<typeof sandboxFor>, jobId: string, userId: string, reel: ReelJob, region?: string): Promise<ReelJob> {
     const clip = reel.clip!;
     await sandbox.exec("rm -rf /workspace/clip.mp4 /workspace/source.*");
     const length = clip.end - clip.start;
@@ -654,7 +663,7 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
         if (r.success) break;
         console.error(`job ${jobId}: clip download (${client}) failed: ${tail(r)}`);
       }
-      await this.env.VIDEOS.put(`cache/clipper/downloads/${jobId}/${Date.now()}.json`, JSON.stringify({ video: clip.youtube, start: clip.start, ip, tries: seen }), { httpMetadata: { contentType: "application/json" } }).catch(() => {});
+      await this.env.VIDEOS.put(`cache/clipper/downloads/${jobId}/${Date.now()}.json`, JSON.stringify({ video: clip.youtube, start: clip.start, region, ip, tries: seen }), { httpMetadata: { contentType: "application/json" } }).catch(() => {});
       if (!r?.success) throw new Error(`Clip download failed: ${r ? tail(r) : "no try"}`);
     } else {
       const source = await this.env.VIDEOS.get(reel.key);

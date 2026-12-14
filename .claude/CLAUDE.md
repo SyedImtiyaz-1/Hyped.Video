@@ -406,7 +406,11 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
     so "a new container" never happened: a YouTube download now runs in its own container named afresh each try
     (`<job>-dl-<random>`, let go after), and each download's address and each client's outcome are kept in R2 at
     `cache/clipper/downloads/<job>/` (read with `wrangler r2 object get`; Workers Logs' API refuses wrangler's login).
-    If that isn't enough: a residential proxy (~$0.10 a clip), Syed's call.
+    Merged as PR #43 (14 Dec). The records showed why: a failed clip's 5 tries (fresh names, 3 clients each) all had
+    the same address (104.28.154.79), turned away every time; its sibling on 104.28.166.132 downloaded at once. So
+    (branch `fix/clipper-download-regions`): each try's download container is placed in a random region
+    (`DOWNLOAD_REGIONS`, a Durable Object location hint on its first call), for another address; the region is kept
+    in the record too. If that isn't enough: a residential proxy (~$0.10 a clip), Syed's call.
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket
