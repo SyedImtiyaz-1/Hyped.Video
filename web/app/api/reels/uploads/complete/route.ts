@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { REEL_MAX_BYTES, REEL_PART_BYTES } from "@launchreel/core/reel";
-import { looksLikeVideo, ownsUploadKey, uploadStore } from "@/lib/reel-uploads";
-import { requireUser } from "@/lib/user";
+import { looksLikeVideo, uploadStore } from "@/lib/reel-uploads";
+import { checkUploadTicket } from "@/lib/upload-ticket";
 
 const Body = z.object({
   key: z.string().max(200),
@@ -13,11 +13,10 @@ const Body = z.object({
     .max(Math.ceil(REEL_MAX_BYTES / REEL_PART_BYTES)),
 });
 
-/** Finishes an upload, then checks the file really is a video of an allowed size (anything else is deleted). */
+/** Finishes an upload (checked by its ticket, as the parts are), then checks the file really is a video of an allowed size (anything else is deleted). */
 export async function POST(req: Request) {
-  const user = await requireUser();
   const parsed = Body.safeParse(await req.json().catch(() => null));
-  if (!parsed.success || !ownsUploadKey(user.id, parsed.data.key)) return NextResponse.json({ error: "Upload not found" }, { status: 404 });
+  if (!parsed.success || !(await checkUploadTicket(parsed.data.key, parsed.data.uploadId, req.headers.get("x-upload-ticket")))) return NextResponse.json({ error: "Upload not found" }, { status: 404 });
   const { key, uploadId, parts } = parsed.data;
   const store = await uploadStore();
   let size: number;

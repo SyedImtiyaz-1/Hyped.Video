@@ -1,5 +1,6 @@
 // Sends a video to R2 through /api/reels/uploads in parts: 3 at a time, each tried up to 3 times, with progress.
-// XMLHttpRequest rather than fetch, because only XHR reports upload progress.
+// XMLHttpRequest rather than fetch, because only XHR reports upload progress. Parts and the finish carry the upload's
+// ticket, not the session: a part on a slow line reaches the Worker after the session token has expired.
 
 export type Uploaded = { key: string; bytes: number };
 export type UploadJob = { done: Promise<Uploaded>; cancel: () => void };
@@ -17,12 +18,13 @@ export function uploadVideo(file: File, contentType: string, onProgress: (sent: 
   let cancelled = false;
   let started: { key: string; uploadId: string } | null = null;
 
-  const sendPart = (url: string, body: Blob, onSent: (bytes: number) => void) =>
+  const sendPart = (url: string, ticket: string, body: Blob, onSent: (bytes: number) => void) =>
     new Promise<{ partNumber: number; etag: string }>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       requests.add(xhr);
       xhr.open("PUT", url);
       xhr.setRequestHeader("content-type", "application/octet-stream");
+      xhr.setRequestHeader("x-upload-ticket", ticket);
       xhr.upload.onprogress = (e) => onSent(e.loaded);
       xhr.onload = () => {
         requests.delete(xhr);
@@ -44,7 +46,7 @@ export function uploadVideo(file: File, contentType: string, onProgress: (sent: 
     });
 
   const done = (async () => {
-    const { key, uploadId, partBytes } = await json<{ key: string; uploadId: string; partBytes: number }>(
+    const { key, uploadId, partBytes, ticket } = await json<{ key: string; uploadId: string; partBytes: number; ticket: string }>(
       await fetch("/api/reels/uploads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contentType, bytes: file.size }) }),
     );
     started = { key, uploadId };
@@ -60,7 +62,7 @@ export function uploadVideo(file: File, contentType: string, onProgress: (sent: 
         const url = `/api/reels/uploads/part?${new URLSearchParams({ key, uploadId, part: String(n + 1) })}`;
         for (let attempt = 1; ; attempt++) {
           try {
-            parts.push(await sendPart(url, body, (bytes) => ((sent[n] = bytes), report())));
+            parts.push(await sendPart(url, ticket, body, (bytes) => ((sent[n] = bytes), report())));
             break;
           } catch (err) {
             // Refusals (4xx) won't change on a retry; dropped connections and server errors might.
@@ -73,11 +75,14 @@ export function uploadVideo(file: File, contentType: string, onProgress: (sent: 
     };
     await Promise.all([worker(), worker(), worker()]);
     if (cancelled) throw new Error("cancelled");
-    return json<Uploaded>(await fetch("/api/reels/uploads/complete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, uploadId, parts }) }));
+    return json<Uploaded>(await fetch("/api/reels/uploads/complete", { method: "POST", headers: { "content-type": "application/json", "x-upload-ticket": ticket }, body: JSON.stringify({ key, uploadId, parts }) }));
   })().catch((err: unknown) => {
-    // Leave nothing half-uploaded behind.
+    // Leave nothing half-uploaded behind, and stop the parts still on their way (and their retries).
+    const wasCancelled = cancelled;
+    cancelled = true;
+    for (const xhr of requests) xhr.abort();
     if (started) void fetch("/api/reels/uploads", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify(started) }).catch(() => {});
-    if (cancelled) throw new DOMException("Upload cancelled", "AbortError");
+    if (wasCancelled) throw new DOMException("Upload cancelled", "AbortError");
     throw err instanceof UploadError ? err : new Error("The upload was interrupted. Check your connection and try again.");
   });
 
