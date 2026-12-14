@@ -3,7 +3,7 @@ import { Check, LoaderCircle, Pencil, Play } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CLIP_BATCH_MAX, type ClipMoment } from "@launchreel/core/clipper";
-import { REEL_MAX_BYTES, type ReelUploadType } from "@launchreel/core/reel";
+import { CLIP_JOIN_BEST, CLIP_JOIN_MAX, REEL_MAX_BYTES, type ReelUploadType } from "@launchreel/core/reel";
 import { measureVideo } from "@/components/reels/measure";
 import { uploadVideo } from "@/components/reels/upload";
 import { Badge } from "@/components/ui/badge";
@@ -111,6 +111,9 @@ export function ClipResults({ video, clips, fileUrl }: { video: ClipVideo; clips
     });
   };
   const many = clips.length > CLIP_BATCH_MAX;
+  // "One video"'s length: the picked clips together, up to CLIP_JOIN_MAX (YouTube Shorts' 3 minutes).
+  const joinedLength = [...picked].reduce((sum, i) => sum + (clips[i] ? clips[i].end - clips[i].start : 0), 0);
+  const tooLong = joinedLength > CLIP_JOIN_MAX + 1;
   const full = picked.size >= Math.min(clips.length, CLIP_BATCH_MAX);
 
   const update = (i: number, cut: Cut) =>
@@ -219,6 +222,7 @@ export function ClipResults({ video, clips, fileUrl }: { video: ClipVideo; clips
     // The live site: each picked clip becomes a reel project (/api/clipper/edit), downloaded from YouTube by our servers
     // or cut from the upload it was found in (or the customer's own file of the YouTube video, if they gave it); the
     // editor opens on the first while it's made, the others wait in Projects.
+    if (together && order.length > 1 && tooLong) return setNote(`One video can be up to ${CLIP_JOIN_MAX / 60} minutes. Pick fewer or shorter clips.`);
     if (process.env.NODE_ENV === "production") {
       if (order.length > CLIP_BATCH_MAX) return setNote(`Pick up to ${CLIP_BATCH_MAX} clips at a time. Make more after these.`);
       return void makeClips(order, video.upload?.key ?? keptUpload(video.id));
@@ -363,7 +367,9 @@ export function ClipResults({ video, clips, fileUrl }: { video: ClipVideo; clips
                 : `Making ${working.of} clip${working.of === 1 ? "" : "s"}… the editor opens on the first.`
               : working
             ? `Cutting clip ${working.at} of ${working.of} · ${seconds}s. The first opens in the editor when they're done.`
-            : picked.size
+            : picked.size > 1 && together
+              ? `One video · ${clock(joinedLength)}${tooLong ? ` · too long, up to ${CLIP_JOIN_MAX / 60}:00` : joinedLength > CLIP_JOIN_BEST ? " · Shorts do best under 1:00" : ""}`
+              : picked.size
               ? `${picked.size} clip${picked.size === 1 ? "" : "s"} selected`
               : "Select the clips you want to keep"}
         </span>
@@ -395,7 +401,7 @@ export function ClipResults({ video, clips, fileUrl }: { video: ClipVideo; clips
             </button>
           )}
           <input ref={fileInput} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" className="hidden" onChange={(e) => (void sendFile(e.target.files?.[0]), (e.target.value = ""))} />
-          <Button variant="primary" disabled={!picked.size || Boolean(working) || Boolean(sending) || opening !== null} onClick={edit}>
+          <Button variant="primary" disabled={!picked.size || (together && picked.size > 1 && tooLong) || Boolean(working) || Boolean(sending) || opening !== null} onClick={edit}>
             {working || sending ? <LoaderCircle className="size-4 animate-spin" /> : <Pencil className="size-4" />}
             {sending ? "Uploading…" : working ? "Cutting…" : `Edit ${picked.size || ""}`}
           </Button>
