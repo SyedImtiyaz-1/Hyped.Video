@@ -393,6 +393,11 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   - Captions: Workers AI Whisper's voice filter (VAD) drops singing. When 6 s or more (and a fifth of the sound) has
     no words, the runner hears it again without the filter and keeps the hearing that covers more (`unheard` in
     `runner/src/reel.ts`). Needs a new runner image; clips made before it keep their captions.
+  - Merged as PR #41 (11 Dec). Tried live the same day: the batch and its Library work; of two clips cut at once, one
+    often met YouTube's "not a bot" on every retry (the retries reused its container). Fix (branch
+    `fix/clipper-youtube-retry`): a bot check lets the container go, so the next of 4 retries (20 s, doubling) starts
+    a new one, often on another address; and words in a script the captions can't draw (Urdu, from a qawwali) are
+    romanized as Devanagari is, instead of "Unsupported language". If blocks continue: Oracle's free VM, then proxies.
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket
