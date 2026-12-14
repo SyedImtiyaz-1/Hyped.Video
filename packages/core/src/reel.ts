@@ -123,14 +123,28 @@ function parseBatch(value: unknown): ReelBatch | null {
  * made: from a YouTube video (yt-dlp downloads only that stretch) or from the long upload at Job.reel.key. Once cut, the
  * clip becomes the reel's own upload (Job.reel.key) and this is dropped, so editing and exports work as for any reel.
  */
-export type ReelClip = { start: number; end: number; youtube?: string };
+/**
+ * A Clipper clip waiting to be cut: one stretch (start–end), or (`parts`, "One video") several stretches of the same
+ * video joined in this order, start and end then spanning them all.
+ */
+export type ReelClip = { start: number; end: number; youtube?: string; parts?: { start: number; end: number }[] };
+/** How many clips "One video" joins at most. */
+export const CLIP_PARTS_MAX = 5;
 /** Job.reel.key while a YouTube clip waits to be downloaded: there's no upload yet. */
 export const youtubeClipKey = (id: string) => `youtube:${id}`;
 
 function parseClip(value: unknown): ReelClip | null {
   const v = value as Partial<ReelClip> | null;
-  if (!v || typeof v.start !== "number" || typeof v.end !== "number" || !(v.start >= 0) || !(v.end > v.start) || v.end - v.start > 120) return null;
+  const stretch = (p: { start?: unknown; end?: unknown } | null) =>
+    !!p && typeof p.start === "number" && typeof p.end === "number" && p.start >= 0 && p.end > p.start && p.end - p.start <= 120;
+  if (!v || typeof v.start !== "number" || typeof v.end !== "number") return null;
   const youtube = typeof v.youtube === "string" && /^[\w-]{11}$/.test(v.youtube) ? v.youtube : undefined;
+  if (Array.isArray(v.parts)) {
+    const parts = v.parts.filter(stretch).map((p) => ({ start: p.start, end: p.end }));
+    if (parts.length < 2 || parts.length !== v.parts.length || parts.length > CLIP_PARTS_MAX) return null;
+    return { start: Math.min(...parts.map((p) => p.start)), end: Math.max(...parts.map((p) => p.end)), parts, ...(youtube ? { youtube } : {}) };
+  }
+  if (!stretch(v)) return null;
   return { start: v.start, end: v.end, ...(youtube ? { youtube } : {}) };
 }
 

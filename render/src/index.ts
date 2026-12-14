@@ -631,11 +631,12 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
 
   private async cutClipIn(sandbox: ReturnType<typeof sandboxFor>, jobId: string, userId: string, reel: ReelJob, region?: string): Promise<ReelJob> {
     const clip = reel.clip!;
-    await sandbox.exec("rm -rf /workspace/clip.mp4 /workspace/source.*");
-    const length = clip.end - clip.start;
+    await sandbox.exec("rm -rf /workspace/clip.mp4 /workspace/part-*.mp4 /workspace/source.*");
+    // The stretches to cut: the clip's own, or ("One video") each picked clip's, joined after in this order.
+    const stretches = clip.parts ?? [{ start: clip.start, end: clip.end }];
+    const length = stretches.reduce((sum, p) => sum + (p.end - p.start), 0);
     const tail = (r: { stdout: string; stderr: string }) => redactSecrets((r.stderr || r.stdout).trim().slice(-400));
     if (clip.youtube) {
-      const range = `*${clip.start.toFixed(2)}-${clip.end.toFixed(2)}`;
       // Two tries (tested in the runner image, 11 Dec 2026): yt-dlp's own clients first, which give 1080p and need no
       // token; then, if YouTube turns the server away ("confirm you're not a bot"), the mweb client with a PO token from
       // bgutil's script (the yt-dlp PO Token Guide's advice; free, no account), which gives a lower resolution.
@@ -648,34 +649,64 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
       // What each download met, kept in R2 (cache/clipper/downloads/) to see why YouTube turns some away: the container's
       // address, and each client's outcome with YouTube's own error line.
       const ip = (await sandbox.exec(`python3 -c "import urllib.request;print(urllib.request.urlopen('https://api.ipify.org',timeout=6).read().decode())"`).catch(() => null))?.stdout.trim() || null;
-      const seen: { client: string; ok: boolean; error?: string; ms: number }[] = [];
+      const seen: { part: number; client: string; ok: boolean; error?: string; ms: number }[] = [];
       let r: { success: boolean; stdout: string; stderr: string } | null = null;
-      for (const clients of tries) {
-        const started = Date.now();
-        await sandbox.exec("rm -f /workspace/clip.*");
-        r = await sandbox.exec(
-          `/opt/ytdlp/bin/yt-dlp --js-runtimes node --no-playlist --no-warnings --no-progress --extractor-args "youtubepot-bgutilscript:server_home=/opt/bgutil/server" ${clients} -f "bv*[height<=1080]+ba/b[height<=1080]/b" -S "res:1080,vcodec:h264" --download-sections "${range}" --force-keyframes-at-cuts --merge-output-format mp4 -o /workspace/clip.mp4 "https://www.youtube.com/watch?v=${clip.youtube}"`,
-          { timeout: 10 * 60_000 },
-        );
-        const client = clients.match(/player_client=(\w+)/)?.[1] ?? "default";
-        const error = r.success ? undefined : redactSecrets(`${r.stderr}\n${r.stdout}`.split("\n").find((l) => l.startsWith("ERROR")) ?? tail(r)).slice(0, 300);
-        seen.push({ client, ok: r.success, ...(error ? { error } : {}), ms: Date.now() - started });
-        if (r.success) break;
-        console.error(`job ${jobId}: clip download (${client}) failed: ${tail(r)}`);
+      for (const [k, part] of stretches.entries()) {
+        const range = `*${part.start.toFixed(2)}-${part.end.toFixed(2)}`;
+        for (const clients of tries) {
+          const started = Date.now();
+          await sandbox.exec(`rm -f /workspace/part-${k}.*`);
+          r = await sandbox.exec(
+            `/opt/ytdlp/bin/yt-dlp --js-runtimes node --no-playlist --no-warnings --no-progress --extractor-args "youtubepot-bgutilscript:server_home=/opt/bgutil/server" ${clients} -f "bv*[height<=1080]+ba/b[height<=1080]/b" -S "res:1080,vcodec:h264" --download-sections "${range}" --force-keyframes-at-cuts --merge-output-format mp4 -o /workspace/part-${k}.mp4 "https://www.youtube.com/watch?v=${clip.youtube}"`,
+            { timeout: 10 * 60_000 },
+          );
+          const client = clients.match(/player_client=(\w+)/)?.[1] ?? "default";
+          const error = r.success ? undefined : redactSecrets(`${r.stderr}\n${r.stdout}`.split("\n").find((l) => l.startsWith("ERROR")) ?? tail(r)).slice(0, 300);
+          seen.push({ part: k, client, ok: r.success, ...(error ? { error } : {}), ms: Date.now() - started });
+          if (r.success) break;
+          console.error(`job ${jobId}: clip download (part ${k + 1}, ${client}) failed: ${tail(r)}`);
+        }
+        if (!r?.success) break;
       }
-      await this.env.VIDEOS.put(`cache/clipper/downloads/${jobId}/${Date.now()}.json`, JSON.stringify({ video: clip.youtube, start: clip.start, region, ip, tries: seen }), { httpMetadata: { contentType: "application/json" } }).catch(() => {});
+      await this.env.VIDEOS.put(`cache/clipper/downloads/${jobId}/${Date.now()}.json`, JSON.stringify({ video: clip.youtube, start: clip.start, parts: stretches.length, region, ip, tries: seen }), { httpMetadata: { contentType: "application/json" } }).catch(() => {});
       if (!r?.success) throw new Error(`Clip download failed: ${r ? tail(r) : "no try"}`);
     } else {
       const source = await this.env.VIDEOS.get(reel.key);
       if (!source) throw new NonRetryableError(`Upload missing: ${reel.key}`);
       const input = `/workspace/source.${reel.key.split(".").pop()}`;
       await sandbox.writeFile(input, source.body);
-      const r = await sandbox.exec(
-        `ffmpeg -y -v error -ss ${clip.start.toFixed(3)} -i ${input} -t ${length.toFixed(3)} -map 0:v:0 -map 0:a:0? -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart /workspace/clip.mp4`,
-        { timeout: 10 * 60_000 },
-      );
+      for (const [k, part] of stretches.entries()) {
+        const r = await sandbox.exec(
+          `ffmpeg -y -v error -ss ${part.start.toFixed(3)} -i ${input} -t ${(part.end - part.start).toFixed(3)} -map 0:v:0 -map 0:a:0? -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart /workspace/part-${k}.mp4`,
+          { timeout: 10 * 60_000 },
+        );
+        if (!r.success) {
+          await sandbox.exec(`rm -f ${input}`);
+          throw new Error(`Clip cut failed: ${tail(r)}`);
+        }
+      }
       await sandbox.exec(`rm -f ${input}`);
-      if (!r.success) throw new Error(`Clip cut failed: ${tail(r)}`);
+    }
+    if (stretches.length === 1) await sandbox.exec("mv /workspace/part-0.mp4 /workspace/clip.mp4");
+    else {
+      // "One video": the parts joined end to end, each fitted to the first one's frame and rate (a part downloaded by
+      // the fallback client can come smaller), with its sound when the video has any.
+      const first = await sandbox.exec("ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate -of csv=p=0 /workspace/part-0.mp4");
+      const [w, h, rate] = first.stdout.trim().split(",");
+      const W = Number(w) || 1080;
+      const H = Number(h) || 1920;
+      const sound = (await sandbox.exec("ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 /workspace/part-0.mp4")).stdout.trim() !== "";
+      const inputs = stretches.map((_, k) => `-i /workspace/part-${k}.mp4`).join(" ");
+      const fit = stretches
+        .map((_, k) => `[${k}:v:0]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${/^\d+(\/\d+)?$/.test(rate ?? "") ? rate : 30},format=yuv420p[v${k}]${sound ? `;[${k}:a:0]aresample=48000,aformat=channel_layouts=stereo[a${k}]` : ""}`)
+        .join(";");
+      const chain = stretches.map((_, k) => `[v${k}]${sound ? `[a${k}]` : ""}`).join("");
+      const joined = await sandbox.exec(
+        `ffmpeg -y -v error ${inputs} -filter_complex "${fit};${chain}concat=n=${stretches.length}:v=1:a=${sound ? 1 : 0}[v]${sound ? "[a]" : ""}" -map "[v]" ${sound ? '-map "[a]" -c:a aac -b:a 160k' : ""} -c:v libx264 -preset veryfast -crf 18 -movflags +faststart /workspace/clip.mp4`,
+        { timeout: 15 * 60_000 },
+      );
+      await sandbox.exec("rm -f /workspace/part-*.mp4");
+      if (!joined.success) throw new Error(`Clip cut failed: ${tail(joined)}`);
     }
     const probe = await sandbox.exec("ffprobe -v error -select_streams v:0 -show_entries stream=width,height:format=duration -of json /workspace/clip.mp4");
     const info = (() => {

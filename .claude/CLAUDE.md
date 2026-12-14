@@ -410,7 +410,18 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
     the same address (104.28.154.79), turned away every time; its sibling on 104.28.166.132 downloaded at once. So
     (branch `fix/clipper-download-regions`): each try's download container is placed in a random region
     (`DOWNLOAD_REGIONS`, a Durable Object location hint on its first call), for another address; the region is kept
-    in the record too. If that isn't enough: a residential proxy (~$0.10 a clip), Syed's call.
+    in the record too. If that isn't enough: a residential proxy (~$0.10 a clip), Syed's call. Merged as PR #44
+    (14 Dec); the clip that kept failing then downloaded.
+- Clipper "One video" and no hook (Taibanaz, 14 Dec, branch `launch/clipper-one-video`: the big boxed hook over a
+  song's own subtitles looked wrong, and picked clips should be able to play as one video, "cardboard jaisa"):
+  Cardboard's docs (learn.usecardboard.com, podcast clipping) make each highlight its own project and a compilation
+  one project built by its agent; no hook feature, a title only when asked. So: Clipper clips start with `hook: false`;
+  with two or more picked, the Edit bar offers "Separate clips" (a project each, as before) or "One video" (`join` on
+  `/api/clipper/edit`: one reel whose `ReelClip.parts` are the picked stretches in the video's order, up to
+  `CLIP_PARTS_MAX` 5, priced by their total length). Render's cutClip downloads or cuts each part, then joins them with
+  FFmpeg's concat filter, each fitted to the first part's frame and rate (tested in the runner image: 8 s + 6 s →
+  14 s, 1080p, sound). Locally: the parts are cut as before, then `/api/local/clipper/join` (clips in Videos\Hyped
+  clips only) joins them and the editor opens on the one video (tested: 20 s + 19 s → 39 s). Render only, no image.
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket
