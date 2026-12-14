@@ -422,6 +422,10 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   FFmpeg's concat filter, each fitted to the first part's frame and rate (tested in the runner image: 8 s + 6 s →
   14 s, 1080p, sound). Locally: the parts are cut as before, then `/api/local/clipper/join` (clips in Videos\Hyped
   clips only) joins them and the editor opens on the one video (tested: 20 s + 19 s → 39 s). Render only, no image.
+  Merged as PR #45 (14 Dec); worked live. Length (Taibanaz, 14 Dec, branch `launch/clipper-one-video-length`): One
+  video is at most `CLIP_JOIN_MAX` 180 s (YouTube Shorts' limit; checked in core, the edit route and the page, Edit
+  disabled past it); the bar shows "One video · 1:42", and past `CLIP_JOIN_BEST` 60 s "Shorts do best under 1:00"
+  without stopping it (guides say 30–60 s; Cardboard's example is a one-minute compilation).
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket

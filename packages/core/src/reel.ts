@@ -130,6 +130,13 @@ function parseBatch(value: unknown): ReelBatch | null {
 export type ReelClip = { start: number; end: number; youtube?: string; parts?: { start: number; end: number }[] };
 /** How many clips "One video" joins at most. */
 export const CLIP_PARTS_MAX = 5;
+/**
+ * The longest "One video" (Taibanaz, 14 Dec): YouTube Shorts' limit, 3 minutes, so it posts as a Short, a Reel or a
+ * TikTok. Shorter does better (30–60 s in most guides; Cardboard's own example is a one-minute compilation), so past
+ * CLIP_JOIN_BEST the Clipper says so, without stopping it.
+ */
+export const CLIP_JOIN_MAX = 180;
+export const CLIP_JOIN_BEST = 60;
 /** Job.reel.key while a YouTube clip waits to be downloaded: there's no upload yet. */
 export const youtubeClipKey = (id: string) => `youtube:${id}`;
 
@@ -142,6 +149,7 @@ function parseClip(value: unknown): ReelClip | null {
   if (Array.isArray(v.parts)) {
     const parts = v.parts.filter(stretch).map((p) => ({ start: p.start, end: p.end }));
     if (parts.length < 2 || parts.length !== v.parts.length || parts.length > CLIP_PARTS_MAX) return null;
+    if (parts.reduce((sum, p) => sum + (p.end - p.start), 0) > CLIP_JOIN_MAX + 5) return null;
     return { start: Math.min(...parts.map((p) => p.start)), end: Math.max(...parts.map((p) => p.end)), parts, ...(youtube ? { youtube } : {}) };
   }
   if (!stretch(v)) return null;

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { CLIP_BATCH_MAX, CLIP_LENGTH } from "@launchreel/core/clipper";
 import { creditsForReel, grantCredits, REEL_DEFAULTS, REEL_MAX_BYTES, spendCredits, youtubeClipKey, type ReelJob } from "@launchreel/core";
+import { CLIP_JOIN_MAX } from "@launchreel/core/reel";
 import { getDb, startRender } from "@/lib/db";
 import { isDemo } from "@/lib/demo";
 import { looksLikeVideo, ownsUploadKey, uploadStore } from "@/lib/reel-uploads";
@@ -49,6 +50,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: owned ? "Tick that the video is yours to clip first." : many ? `Pick up to ${CLIP_BATCH_MAX} clips at a time.` : "Those clips couldn't be read." }, { status: 400 });
   }
   const { clips, key, video, join } = parsed.data;
+  if (join && clips.length > 1 && clips.reduce((sum, c) => sum + (c.end - c.start), 0) > CLIP_JOIN_MAX + 1) {
+    return NextResponse.json({ error: `One video can be up to ${CLIP_JOIN_MAX / 60} minutes. Pick fewer or shorter clips.` }, { status: 400 });
+  }
   if (!key && !video) return NextResponse.json({ error: "Those clips couldn't be read." }, { status: 400 });
   if (key && !ownsUploadKey(user.id, key)) return NextResponse.json({ error: "Upload not found" }, { status: 404 });
   if (clips.some((c) => c.end - c.start < CLIP_LENGTH.min - 3 || c.end - c.start > CLIP_LENGTH.max + 5)) {
