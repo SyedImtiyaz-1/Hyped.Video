@@ -181,6 +181,21 @@ export const CLIPPER_RUN_ID = /^\d{13}-(yt-[\w-]{11}|[0-9a-f]{8})$/;
 export const clipperRunsPrefix = (userId: string) => `cache/clipper/runs/${userId}/`;
 export const clipperRunKey = (userId: string, run: string) => `${clipperRunsPrefix(userId)}${run}.json`;
 
+/** Seconds of the lines heard (overlaps counted once), to tell a hearing that dropped the singing from one that didn't. */
+export function heardSeconds(lines: readonly TranscriptLine[]): number {
+  let total = 0;
+  let reached = -Infinity;
+  for (const l of [...lines].sort((a, b) => a.start - b.start)) {
+    const from = Math.max(l.start, reached);
+    if (l.end > from) total += l.end - from;
+    reached = Math.max(reached, l.end);
+  }
+  return total;
+}
+
+/** Whether a hearing left so much of its stretch unheard (6 s, and a fifth of it) that it's worth hearing again without
+ * Whisper's voice filter, which drops singing: the runner's rule for reels (unheard in runner/src/reel.ts). */
+export const mostlyUnheard = (lines: readonly TranscriptLine[], length: number) => length - heardSeconds(lines) >= Math.max(6, 0.2 * length);
 /**
  * Whisper's segments as transcript lines, on the video's clock (`offset`: where this part of the audio starts). Empty
  * and repeated lines (Whisper's loops over music or silence) are dropped.

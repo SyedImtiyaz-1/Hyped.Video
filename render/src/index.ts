@@ -19,7 +19,7 @@ import { sendFailureAlert, sendJobEmail } from "./email";
 import { agentTurn, cleanAgentMessages, type AgentTurn } from "@launchreel/core/agent-models";
 import { isAgentEngine } from "@launchreel/core/reel-agent";
 import { findYouTubeClips, type FoundClips } from "@launchreel/core/youtube";
-import { CLIPPER_MAX_MINUTES, clipperRunKey, linesFromSegments, pickMoments, type ClipperRun, type TranscriptLine } from "@launchreel/core/clipper";
+import { CLIPPER_MAX_MINUTES, clipperRunKey, heardSeconds, linesFromSegments, mostlyUnheard, pickMoments, type ClipperRun, type TranscriptLine } from "@launchreel/core/clipper";
 import {
   createDb,
   grantCredits,
@@ -781,8 +781,14 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
       for (let i = 0; i < audio.parts; i++) {
         const heard = await step.do(`hear part ${i}`, { retries: { limit: 3, delay: "10 seconds", backoff: "exponential" }, timeout: "5 minutes" }, async () => {
           const file = await sandboxFor(this.env, sandboxId).readFile(`/workspace/audio/part${String(i).padStart(3, "0")}.mp3`, { encoding: "base64" });
-          const out = await this.env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: file.content, vad_filter: true });
-          return linesFromSegments(out.segments ?? [], i * CLIPPER_PART);
+          const hear = async (vad: boolean) =>
+            linesFromSegments((await this.env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: file.content, ...(vad ? { vad_filter: true } : {}) })).segments ?? [], i * CLIPPER_PART);
+          const filtered = await hear(true);
+          const length = Math.max(0, Math.min(CLIPPER_PART, audio.duration - i * CLIPPER_PART));
+          if (!mostlyUnheard(filtered, length)) return filtered;
+          // The voice filter drops singing (a qawwali came back as "nobody speaks"): hear it again without, keep the fuller.
+          const plain = await hear(false);
+          return heardSeconds(plain) > heardSeconds(filtered) ? plain : filtered;
         });
         lines.push(...heard);
       }
