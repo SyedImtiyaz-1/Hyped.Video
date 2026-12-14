@@ -426,6 +426,12 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
   video is at most `CLIP_JOIN_MAX` 180 s (YouTube Shorts' limit; checked in core, the edit route and the page, Edit
   disabled past it); the bar shows "One video · 1:42", and past `CLIP_JOIN_BEST` 60 s "Shorts do best under 1:00"
   without stopping it (guides say 30–60 s; Cardboard's example is a one-minute compilation).
+  Merged as PR #46 (14 Dec). Uploads failed live with "Upload failed (404)" (Taibanaz, 14 Dec, Clipper's Upload tab,
+  any reel upload too): Cloudflare hands a request to the Worker only once its whole body is in, and an 8 MB part on a
+  slow line arrives minutes later, after the 60 s Clerk session token it carried has expired, so Clerk's protect()
+  answered 404. Fix (branch `fix/upload-ticket`): POST `/api/reels/uploads` gives a ticket (HMAC of key and upload id,
+  12 hours, derived from CLERK_SECRET_KEY, `lib/upload-ticket.ts`); parts and complete send it as `x-upload-ticket`
+  and are left out of protect() in middleware; a failed part now stops the others.
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket

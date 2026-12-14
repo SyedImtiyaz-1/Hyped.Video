@@ -4,7 +4,10 @@ import { BRAND } from "@/lib/brand";
 
 // /api/local: local development's routes (captions and Ask AI on a clip from this computer), which spend the root .env's
 // OpenAI key; signed-in people only, as the routes they stand in for.
-const isProtected = createRouteMatcher(["/dashboard(.*)", "/admin(.*)", "/api/jobs(.*)", "/api/checkout(.*)", "/api/billing(.*)", "/api/repo-token(.*)", "/api/search(.*)", "/api/reels(.*)", "/api/projects(.*)", "/api/agent(.*)", "/api/local(.*)", "/api/clipper(.*)", "/api/music(.*)", "/api/admin(.*)"]);
+const isGuarded = createRouteMatcher(["/dashboard(.*)", "/admin(.*)", "/api/jobs(.*)", "/api/checkout(.*)", "/api/billing(.*)", "/api/repo-token(.*)", "/api/search(.*)", "/api/reels(.*)", "/api/projects(.*)", "/api/agent(.*)", "/api/local(.*)", "/api/clipper(.*)", "/api/music(.*)", "/api/admin(.*)"]);
+// An upload's parts and finish carry its own ticket (lib/upload-ticket.ts) instead: a slow part outlives the session token.
+const isUploadPart = createRouteMatcher(["/api/reels/uploads/part", "/api/reels/uploads/complete"]);
+const isProtected = (req: NextRequest) => isGuarded(req) && !isUploadPart(req);
 
 // Demo mode (development only) skips auth entirely; see lib/demo.ts.
 const demo = process.env.DEMO_MODE === "true" && process.env.NODE_ENV !== "production";
