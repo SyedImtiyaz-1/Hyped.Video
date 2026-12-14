@@ -608,9 +608,20 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
    * editor and its exports use the clip. Failures keep a customer-facing prefix for reelError ("Clip download", "Clip cut").
    */
   private async cutClip(jobId: string, userId: string, reel: ReelJob): Promise<ReelJob> {
-    const clip = reel.clip;
-    if (!clip) return reel;
-    const sandbox = sandboxFor(this.env, jobId);
+    if (!reel.clip) return reel;
+    if (!reel.clip.youtube) return this.cutClipIn(sandboxFor(this.env, jobId), jobId, userId, reel);
+    // A YouTube clip downloads in a container of its own, named afresh each try: the job's own name gave every retry
+    // the same container, so the same address YouTube had just turned away (14 Dec 2026). It's let go after.
+    const sandbox = sandboxFor(this.env, `${jobId}-dl-${crypto.randomUUID().slice(0, 8)}`);
+    try {
+      return await this.cutClipIn(sandbox, jobId, userId, reel);
+    } finally {
+      await sandbox.destroy().catch(() => {});
+    }
+  }
+
+  private async cutClipIn(sandbox: ReturnType<typeof sandboxFor>, jobId: string, userId: string, reel: ReelJob): Promise<ReelJob> {
+    const clip = reel.clip!;
     await sandbox.exec("rm -rf /workspace/clip.mp4 /workspace/source.*");
     const length = clip.end - clip.start;
     const tail = (r: { stdout: string; stderr: string }) => redactSecrets((r.stderr || r.stdout).trim().slice(-400));
@@ -619,24 +630,32 @@ export class VideoJobWorkflow extends WorkflowEntrypoint<Env, Params> {
       // Two tries (tested in the runner image, 11 Dec 2026): yt-dlp's own clients first, which give 1080p and need no
       // token; then, if YouTube turns the server away ("confirm you're not a bot"), the mweb client with a PO token from
       // bgutil's script (the yt-dlp PO Token Guide's advice; free, no account), which gives a lower resolution.
-      const tries = ["", `--extractor-args "youtube:player_client=mweb"`];
+      // A third client since 14 Dec: web_embedded (the embedded player's), which downloaded at 1080p in the runner image
+      // when tried; android_vr needs a token we can't make (403) and tv/ios gave nothing.
+      const tries = ["", `--extractor-args "youtube:player_client=web_embedded"`, `--extractor-args "youtube:player_client=mweb"`];
+      // Clips of one Edit start together, and two downloads of the same video at the same moment often had one turned
+      // away: each waits a few seconds first, so they don't ask YouTube at once.
+      await new Promise((done) => setTimeout(done, Math.round(Math.random() * 20_000)));
+      // What each download met, kept in R2 (cache/clipper/downloads/) to see why YouTube turns some away: the container's
+      // address, and each client's outcome with YouTube's own error line.
+      const ip = (await sandbox.exec(`python3 -c "import urllib.request;print(urllib.request.urlopen('https://api.ipify.org',timeout=6).read().decode())"`).catch(() => null))?.stdout.trim() || null;
+      const seen: { client: string; ok: boolean; error?: string; ms: number }[] = [];
       let r: { success: boolean; stdout: string; stderr: string } | null = null;
       for (const clients of tries) {
+        const started = Date.now();
         await sandbox.exec("rm -f /workspace/clip.*");
         r = await sandbox.exec(
           `/opt/ytdlp/bin/yt-dlp --js-runtimes node --no-playlist --no-warnings --no-progress --extractor-args "youtubepot-bgutilscript:server_home=/opt/bgutil/server" ${clients} -f "bv*[height<=1080]+ba/b[height<=1080]/b" -S "res:1080,vcodec:h264" --download-sections "${range}" --force-keyframes-at-cuts --merge-output-format mp4 -o /workspace/clip.mp4 "https://www.youtube.com/watch?v=${clip.youtube}"`,
           { timeout: 10 * 60_000 },
         );
+        const client = clients.match(/player_client=(\w+)/)?.[1] ?? "default";
+        const error = r.success ? undefined : redactSecrets(`${r.stderr}\n${r.stdout}`.split("\n").find((l) => l.startsWith("ERROR")) ?? tail(r)).slice(0, 300);
+        seen.push({ client, ok: r.success, ...(error ? { error } : {}), ms: Date.now() - started });
         if (r.success) break;
-        console.error(`job ${jobId}: clip download${clients ? " (mweb)" : ""} failed: ${tail(r)}`);
+        console.error(`job ${jobId}: clip download (${client}) failed: ${tail(r)}`);
       }
-      if (!r?.success) {
-        // YouTube turns away some of the containers' addresses and not others (11 Dec 2026: of two clips cut at once,
-        // one downloaded and one met "confirm you're not a bot", three times in a row on the same container). So the
-        // container is let go: the step's next try starts a new one, which often has another address.
-        if (r && /not a bot|Sign in to confirm/i.test(r.stderr + r.stdout)) await sandbox.destroy().catch(() => {});
-        throw new Error(`Clip download failed: ${r ? tail(r) : "no try"}`);
-      }
+      await this.env.VIDEOS.put(`cache/clipper/downloads/${jobId}/${Date.now()}.json`, JSON.stringify({ video: clip.youtube, start: clip.start, ip, tries: seen }), { httpMetadata: { contentType: "application/json" } }).catch(() => {});
+      if (!r?.success) throw new Error(`Clip download failed: ${r ? tail(r) : "no try"}`);
     } else {
       const source = await this.env.VIDEOS.get(reel.key);
       if (!source) throw new NonRetryableError(`Upload missing: ${reel.key}`);

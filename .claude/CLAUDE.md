@@ -398,6 +398,15 @@ then `docs/STRATEGY.md`, `docs/PLAN.md`, `docs/UNIT_ECONOMICS.md`.
     `fix/clipper-youtube-retry`): a bot check lets the container go, so the next of 4 retries (20 s, doubling) starts
     a new one, often on another address; and words in a script the captions can't draw (Urdu, from a qawwali) are
     romanized as Devanagari is, instead of "Unsupported language". If blocks continue: Oracle's free VM, then proxies.
+  - PR #42 merged 14 Dec; live, YouTube still turned away about half the clips (5 made, 6 blocked so far), even on new
+    containers. One more free try (Taibanaz, 14 Dec; branch `fix/clipper-youtube-clients`, render only): a third
+    client, `web_embedded` (1080p in the runner image on the clip that failed live; android_vr needs a GVS token, 403;
+    tv and ios gave nothing), and each clip waits 0–20 s before downloading so a batch doesn't ask YouTube at once.
+    A live test with `wrangler tail` showed every retry ran in the same container (the sandbox is named by the job),
+    so "a new container" never happened: a YouTube download now runs in its own container named afresh each try
+    (`<job>-dl-<random>`, let go after), and each download's address and each client's outcome are kept in R2 at
+    `cache/clipper/downloads/<job>/` (read with `wrangler r2 object get`; Workers Logs' API refuses wrangler's login).
+    If that isn't enough: a residential proxy (~$0.10 a clip), Syed's call.
 - Music library (Taibanaz, 2 Dec, after Syed shared Epidemic Sound's developer API; branch `launch/epidemic-music`,
   not yet in a PR: she said wait; plan `docs/MUSIC_LIBRARY.md`): Epidemic Sound songs in the editor's Audio tab
   (collections, moods, search, HLS preview with hls.js 1.7.4, Use downloads the MP3 once into the private VIDEOS bucket
