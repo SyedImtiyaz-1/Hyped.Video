@@ -88,6 +88,8 @@ export function ClipResults({ video, clips, fileUrl }: { video: ClipVideo; clips
   const [sending, setSending] = useState<{ sent: number; total: number } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [opening, setOpening] = useState<number | null>(null);
+  // "One video": the picked clips joined, in the video's order, into one project (else a project each, as Cardboard's).
+  const [together, setTogether] = useState(false);
   const [now, setNow] = useState(0);
 
   useEffect(() => setCuts(readCuts(video.id)), [video.id]);
@@ -139,7 +141,7 @@ export function ClipResults({ video, clips, fileUrl }: { video: ClipVideo; clips
   }
 
   /** Opens a cut clip in the editor: its file comes from this computer (/api/local/file) and is handed over in memory. */
-  async function openInEditor(i: number, path: string, together?: { i: number; path: string }[]) {
+  async function openInEditor(i: number, path: string, together?: { i: number; path: string }[], length?: number) {
     setOpening(i);
     setNote(null);
     const res = await fetch("/api/local/file", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) }).catch(() => null);
@@ -151,7 +153,7 @@ export function ClipResults({ video, clips, fileUrl }: { video: ClipVideo; clips
     handClip(new File([await res.blob()], name, { type: res.headers.get("content-type") ?? "video/mp4" }));
     // Every clip cut here goes to the editor's Library with it (this tab), to open in turn.
     const ready = together ?? [...Object.entries(cuts).flatMap(([k, c]) => (c.state === "ready" && Number(k) !== i ? [{ i: Number(k), path: c.path }] : [])), { i, path }].sort((a, b) => a.i - b.i);
-    keepClipperClips(ready.map((r) => ({ title: clips[r.i].title, path: r.path, length: clips[r.i].end - clips[r.i].start, thumb: video.upload ? "" : `https://i.ytimg.com/vi/${video.id}/mqdefault.jpg` })), path);
+    keepClipperClips(ready.map((r) => ({ title: clips[r.i].title, path: r.path, length: length ?? clips[r.i].end - clips[r.i].start, thumb: video.upload ? "" : `https://i.ytimg.com/vi/${video.id}/mqdefault.jpg` })), path);
     router.push("/dashboard/edit/local");
   }
 
@@ -197,7 +199,7 @@ export function ClipResults({ video, clips, fileUrl }: { video: ClipVideo; clips
     const res = await fetch("/api/clipper/edit", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ video: video.upload ? undefined : video.id, ...(key ? { key } : {}), owned: true, clips: order.map((i) => ({ start: clips[i].start, end: clips[i].end, title: clips[i].title })) }),
+      body: JSON.stringify({ video: video.upload ? undefined : video.id, ...(key ? { key } : {}), owned: true, ...(together && order.length > 1 ? { join: true } : {}), clips: order.map((i) => ({ start: clips[i].start, end: clips[i].end, title: clips[i].title })) }),
     }).catch(() => null);
     const body = (await res?.json().catch(() => null)) as { ids?: string[]; note?: string; error?: string; upgrade?: boolean } | null;
     if (!res?.ok || !body?.ids?.length) {
@@ -229,6 +231,21 @@ export function ClipResults({ video, clips, fileUrl }: { video: ClipVideo; clips
       if (path) done.push({ i, path });
     }
     setWorking(null);
+    if (together && done.length > 1) {
+      // "One video": the cut clips joined here, in the video's order, and that one opens.
+      const inOrder = [...done].sort((a, b) => clips[a.i].start - clips[b.i].start);
+      setWorking({ at: order.length, of: order.length });
+      const res = await fetch("/api/local/clipper/join", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ paths: inOrder.map((d) => d.path), title: clips[order[0]].title }),
+      }).catch(() => null);
+      const body = (await res?.json().catch(() => null)) as { path?: string; error?: string } | null;
+      setWorking(null);
+      if (!res?.ok || !body?.path) return setNote(body?.error ?? "Couldn't join the clips. Try again in a moment.");
+      const length = inOrder.reduce((sum, d) => sum + clips[d.i].end - clips[d.i].start, 0);
+      return void openInEditor(order[0], body.path, [{ i: order[0], path: body.path }], length);
+    }
     if (done.length) await openInEditor(done[0].i, done[0].path, done);
     else setNote("None of the clips could be cut. Try again in a moment.");
   }
@@ -341,15 +358,35 @@ export function ClipResults({ video, clips, fileUrl }: { video: ClipVideo; clips
           {sending
             ? `Uploading your video · ${Math.round((sending.sent / Math.max(1, sending.total)) * 100)}%. Then each clip is cut from it.`
             : working && process.env.NODE_ENV === "production"
-              ? `Making ${working.of} clip${working.of === 1 ? "" : "s"}… the editor opens on the first.`
+              ? together && working.of > 1
+                ? `Making one video of ${working.of} clips… the editor opens on it.`
+                : `Making ${working.of} clip${working.of === 1 ? "" : "s"}… the editor opens on the first.`
               : working
             ? `Cutting clip ${working.at} of ${working.of} · ${seconds}s. The first opens in the editor when they're done.`
             : picked.size
               ? `${picked.size} clip${picked.size === 1 ? "" : "s"} selected`
               : "Select the clips you want to keep"}
         </span>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {note && <span className="text-xs text-red-900">{note}</span>}
+          {/* Two or more picked: a project each (as Cardboard's clipping), or joined into one video. */}
+          {picked.size > 1 && !working && !sending && (
+            <div role="radiogroup" aria-label="How to make the picked clips" className="flex rounded-lg bg-gray-alpha-100 p-0.5 text-xs">
+              {([[false, "Separate clips"], [true, "One video"]] as const).map(([value, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  role="radio"
+                  aria-checked={together === value}
+                  onClick={() => setTogether(value)}
+                  title={value ? "Join the picked clips, in the video's order, into one video" : "Each picked clip becomes its own project"}
+                  className={cn("h-7 rounded-md px-2.5 transition-colors", together === value ? "bg-background-100 text-gray-1000 shadow-sm" : "text-gray-900 hover:text-gray-1000")}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           {/* Live: the customer's own file of the video, picked when Edit is pressed (YouTube doesn't let servers download). */}
           {process.env.NODE_ENV === "production" && !video.upload && picked.size > 0 && !working && !sending && (
             // If YouTube won't let our servers download a clip, the customer's own file of the video still works.

@@ -25,6 +25,8 @@ const Body = z.object({
     )
     .min(1)
     .max(CLIP_BATCH_MAX),
+  // "One video": the picked clips joined, in the video's order, into one reel instead of a reel each.
+  join: z.boolean().optional(),
 });
 
 /** How many videos a customer may have in the making at once when the Clipper starts a batch (a reel alone allows 3). */
@@ -46,7 +48,7 @@ export async function POST(req: Request) {
     const many = parsed.error.issues.some((i) => i.path[0] === "clips" && i.code === "too_big");
     return NextResponse.json({ error: owned ? "Tick that the video is yours to clip first." : many ? `Pick up to ${CLIP_BATCH_MAX} clips at a time.` : "Those clips couldn't be read." }, { status: 400 });
   }
-  const { clips, key, video } = parsed.data;
+  const { clips, key, video, join } = parsed.data;
   if (!key && !video) return NextResponse.json({ error: "Those clips couldn't be read." }, { status: 400 });
   if (key && !ownsUploadKey(user.id, key)) return NextResponse.json({ error: "Upload not found" }, { status: 404 });
   if (clips.some((c) => c.end - c.start < CLIP_LENGTH.min - 3 || c.end - c.start > CLIP_LENGTH.max + 5)) {
@@ -70,14 +72,23 @@ export async function POST(req: Request) {
   // The clips made together: each one's editor shows the others in its Library.
   const batch = { id: crypto.randomUUID(), ...(video ? { youtube: video } : {}) };
   let left = { reels: user.reelCredits, credits: user.credits };
-  for (const c of clips) {
-    const length = Math.round((c.end - c.start) * 100) / 100;
+  // What becomes a reel: each clip, or (join) all of them as one video, in the order they come in the video.
+  const inOrder = [...clips].sort((a, b) => a.start - b.start);
+  const units: { title: string; parts: { start: number; end: number }[] }[] =
+    join && clips.length > 1
+      ? [{ title: clips[0].title || "Clip", parts: inOrder.map((c) => ({ start: c.start, end: c.end })) }]
+      : clips.map((c) => ({ title: c.title, parts: [{ start: c.start, end: c.end }] }));
+  for (const c of units) {
+    const length = Math.round(c.parts.reduce((sum, p) => sum + (p.end - p.start), 0) * 100) / 100;
     const cost = creditsForReel(length)!;
     // Reel credits (from a reel pack) pay first, then credits; the job remembers which, so a refund goes back there.
     const paidWith = left.reels >= cost ? "reels" : "credits";
     const title = c.title || "Clip";
     const reel: ReelJob = {
       ...REEL_DEFAULTS,
+      // No hook title over a clip (Taibanaz, 14 Dec: the big boxed title over a song's own subtitles looked wrong; Cardboard
+      // adds a title only when asked). Ask AI adds one when wanted.
+      hook: false,
       look: {},
       fonts: [...REEL_DEFAULTS.fonts],
       key: key ?? youtubeClipKey(video!),
@@ -86,7 +97,12 @@ export async function POST(req: Request) {
       durationSec: length,
       width: null,
       height: null,
-      clip: { start: c.start, end: c.end, ...(key ? {} : { youtube: video }) },
+      clip: {
+        start: Math.min(...c.parts.map((p) => p.start)),
+        end: Math.max(...c.parts.map((p) => p.end)),
+        ...(c.parts.length > 1 ? { parts: c.parts } : {}),
+        ...(key ? {} : { youtube: video }),
+      },
       batch,
     };
     const job = await db.job.create({

@@ -122,3 +122,14 @@ may not be enough from Cloudflare. Only the live site can tell. If it isn't enou
 - **Songs' captions.** Workers AI Whisper's voice filter (VAD) drops singing, so a qawwali's captions stopped halfway.
   When 6 s or more (and a fifth of the sound) has no words, the runner hears it again without the filter and keeps
   the hearing that covers more. It needs a new runner image.
+
+## One video, and no hook (14 Dec 2026)
+
+- **No hook.** Clipper clips start without the boxed hook title. Over a song's own subtitles it looked wrong, and
+  Cardboard adds a title only when asked. Ask AI adds one when wanted.
+- **Separate clips or One video.** With two or more clips picked, the Edit bar offers both. Separate clips is as
+  before: a project each, which is also what Cardboard does with highlights. One video joins the picked clips, in the
+  order they come in the video, into one reel (`ReelClip.parts`, up to 5), priced by their total length.
+- **How it's made.** Render's `cutClip` downloads (or cuts from the upload) each part, then joins them with FFmpeg's
+  concat filter, each part fitted to the first one's frame and frame rate. Locally, the parts are cut as before and
+  `/api/local/clipper/join` joins them.

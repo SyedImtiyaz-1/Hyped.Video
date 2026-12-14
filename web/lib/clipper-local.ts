@@ -85,3 +85,31 @@ export async function cutLocalUpload(file: string, start: number, end: number, o
   );
   if (r.code !== 0) throw new Error("Couldn't cut that clip.");
 }
+
+/**
+ * "One video" here: cut clips joined end to end into `out`, each fitted to the first one's frame (at 30 fps), with their
+ * sound when they have it. The live site joins them in render (cutClip).
+ */
+export async function joinLocalClips(paths: string[], out: string): Promise<void> {
+  if ((await stat(out).catch(() => null))?.size) return;
+  const { err } = await ffmpeg(["-hide_banner", "-i", paths[0]], 60_000);
+  const size = /Video:.*?\b(\d{2,5})x(\d{2,5})\b/.exec(err);
+  const [w, h] = size ? [Number(size[1]), Number(size[2])] : [854, 480];
+  const sound = /Audio:/.test(err);
+  const fit = paths
+    .map((_, k) => `[${k}:v:0]scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v${k}]${sound ? `;[${k}:a:0]aresample=48000,aformat=channel_layouts=stereo[a${k}]` : ""}`)
+    .join(";");
+  const chain = paths.map((_, k) => `[v${k}]${sound ? `[a${k}]` : ""}`).join("");
+  const r = await ffmpeg(
+    [
+      "-y", "-v", "error",
+      ...paths.flatMap((p) => ["-i", p]),
+      "-filter_complex", `${fit};${chain}concat=n=${paths.length}:v=1:a=${sound ? 1 : 0}[v]${sound ? "[a]" : ""}`,
+      "-map", "[v]",
+      ...(sound ? ["-map", "[a]", "-c:a", "aac", "-b:a", "160k"] : []),
+      "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-movflags", "+faststart", out,
+    ],
+    15 * 60_000,
+  );
+  if (r.code !== 0) throw new Error("Couldn't join the clips.");
+}
